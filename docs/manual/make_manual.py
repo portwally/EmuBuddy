@@ -38,6 +38,8 @@ INDEX = [
     ("Classic view", ["Classic view", "Classic View"]),
     ("command line", ["command line"]),
     ("Control Panel, of the IIgs", ["Control Panel"]),
+    ("Control Panel, of the PC Transporter", ["card\u2019s Control Panel", "PC Transporter Main Menu"]),
+    ("TransDrive", ["TransDrive"]),
     ("Copy Screen Text", ["Copy Screen Text"]),
     ("covers", ["covers", "a cover"]),
     ("CRT Effect", ["CRT Effect", "CRT effect"]),

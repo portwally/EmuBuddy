@@ -190,7 +190,9 @@ the window shows the PC's screen, and **View > PC Transporter Screen** (Ctrl-F5)
 the IIgs's. For IBM's own characters, put IBM's CGA character ROM (`5788005.u33`, or MAME's `cga.zip`) next to your
 IIgs ROM file; without it, the IIgs's characters stand in. PC floppy images (`.img`, 360K for TransDrive 1, 720K for
 TransDrive 2) go in the two PC rows of the Drives window. Slot 4 is also the IIgs's mouse slot, so the PC has no mouse
-and says so once at the start: press a key. New and experimental; the manual says what works.
+and says so once at the start: press a key. The card's own Control Panel, where its drives are set up, opens when you
+hold the space bar right after choosing Run PC Transporter, with the IIgs at 2.8 MHz. New and experimental; the manual
+says what works.
 
 **FujiNet.** With [FujiNet-PC](https://github.com/FujiNetWIFI/fujinet-firmware) running on your computer
 (`./run-fujinet -u http://127.0.0.1:8000`), click **FujiNet On** in the Slots window: the FujiNet's eight disk drives, its

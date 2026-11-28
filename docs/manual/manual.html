@@ -360,17 +360,26 @@
     <ol>
       <li>Choose PC Transporter for slot 4 in the Slots window and click Apply.</li>
       <li>Set slot 4 to Your Card in the Control Panel of the IIgs (see below), and restart the IIgs.</li>
-      <li>Start the PC Transporter system disk. When the PC starts, the window shows the PC&rsquo;s screen.</li>
+      <li>Start the PC Transporter system disk. Its menu offers Run PC Transporter: press <kbd>1</kbd>. When the PC starts, the window shows the PC&rsquo;s screen.</li>
     </ol>
+    <p>If the system disk says <i>PC Transporter card not found</i>, the card is not in slot 4, or slot 4 is not set to Your Card. Set slot 4 to Your Card in the Control Panel of the IIgs while EmuBuddy runs without options on the command line, so that the setting is kept (Chapter 10).</p>
     <p>Slot 4 is the slot of the IIgs&rsquo;s mouse, so the PC has no mouse there. At the start it says so, with &ldquo;Mouse card not found&rdquo;: press a key and it goes on.</p>
     <p><b>The two screens.</b> While the PC runs, the window shows the PC&rsquo;s screen, at the shape of a PC monitor, 4:3. <b>PC Transporter Screen</b> in the View menu, or <span class="nb"><kbd>Control</kbd>-<kbd>F5</kbd></span>, switches between the PC&rsquo;s screen and the IIgs&rsquo;s, as owners did with a switch box between two monitors. The PC shows 40- and 80-column text and the CGA&rsquo;s two graphics modes, 320&times;200 in four colours and 640&times;200 in two.</p>
     <figure>
       <div class="shot"><img src="img/pctransporter.png" alt=""></div>
       <figcaption>FreeDOS on the PC Transporter, listing a PC floppy</figcaption>
     </figure>
+    <p><b>The keyboard.</b> The IIgs&rsquo;s keyboard is the PC&rsquo;s keyboard: the card&rsquo;s software turns each key into the key of a PC. Display Apple Keyboard Map, in the card&rsquo;s Control Panel, shows which IIgs keys stand for the PC&rsquo;s keys that the IIgs does not have. Text you paste into EmuBuddy is typed on the PC too.</p>
     <p><b>The PC&rsquo;s characters.</b> The CGA draws text with IBM&rsquo;s own character set, from a ROM chip on the card. EmuBuddy does not come with it: the file is <code>5788005.u33</code>, or the file <code>cga.zip</code> of the MAME emulator, which holds it. Put it next to the IIgs ROM file, or name it with <code>-cgarom</code>. Without it, the IIgs&rsquo;s own characters stand in, with simple shapes for the PC&rsquo;s lines and blocks.</p>
-    <p><b>PC floppy disks.</b> The card&rsquo;s TransDrive connector took two PC floppy drives. While the card is plugged in, the Drives window has a row for each: TD1, a 5.25-inch drive for 360K disks, and TD2, a 3.5-inch drive for 720K disks. Click a row to choose a PC disk image (<code>.img</code>, the sectors of the disk one after the other), or drop one on it; Lock and Eject work as for the IIgs&rsquo;s drives. What the PC writes goes into the image file at once. Which drive is A: is set in the PC Transporter&rsquo;s Control Panel (Configure Drivers, Assign/Configure Devices, Disk Drives); to use 3.5-inch disks, make TransDrive 2 drive A:.</p>
-    <div class="note"><span class="nt">By the way</span>The PC Transporter in EmuBuddy is new. It follows the card in the MAME emulator, by R. Belmont, from Peter Ferrie&rsquo;s study of the card; the V30 is MAME&rsquo;s NEC processor. It was tested with FreeDOS: it starts from the hard disk file and from a 360K floppy, and lists and copies files on 360K and 720K disks, with the same results as MAME. MS-DOS, Windows 3.0 and CGA games have not been tried yet. As in MAME: FreeDOS&rsquo;s FORMAT does not finish a floppy; with two floppy drives set up, DOS still finds only one, and treats B: as a second name for A:; and after a PC disk is swapped, DOS may go on showing the old disk&rsquo;s files. The PC&rsquo;s date shows 1980 with the card&rsquo;s clock program, also in MAME. Whether the PC&rsquo;s speaker sounds has not been checked; MAME&rsquo;s card has no PC sound either.</div>
+    <p><b>PC floppy disks.</b> The card&rsquo;s TransDrive connector took two PC floppy drives. While the card is plugged in, the Drives window has a row for each: TD1, a 5.25-inch drive for 360K disks, and TD2, a 3.5-inch drive for 720K disks. Click a row to choose a PC disk image (<code>.img</code>, the sectors of the disk one after the other), or drop one on it; Lock and Eject work as for the IIgs&rsquo;s drives. What the PC writes goes into the image file at once. Which drive is A: is set in the card&rsquo;s Control Panel (below); to use 3.5-inch disks, make TransDrive 2 drive A:.</p>
+    <p><b>The card&rsquo;s Control Panel.</b> The PC Transporter has a Control Panel of its own, on the PC&rsquo;s screen, for its drives, its keyboard map and its other devices. It opens when the space bar is held down while the PC starts. The card&rsquo;s software checks for the key only for a moment, which at EmuBuddy&rsquo;s higher speeds is too short:</p>
+    <ol>
+      <li>Choose 2.8 MHz in the Speed menu.</li>
+      <li>Start the system disk and press <kbd>1</kbd>, then at once hold down the space bar until the PC Transporter Main Menu appears.</li>
+      <li>Choose a line by typing its number and pressing <kbd>Return</kbd>; <kbd>Esc</kbd> goes back one menu.</li>
+    </ol>
+    <p>To make TransDrive 2 drive A:, choose Configure Drivers, then Assign/Configure Devices, then Disk Drives. Choose the line of A:, then PC Transporter TransDrive &ndash; 3.5&quot;, and type <kbd>2</kbd> as the drive number. Press <kbd>Esc</kbd> until you are back in Configure Drivers, and choose Save Configuration: the card&rsquo;s software writes it to the system disk. Exit From Control Panel then starts the PC. Choose your usual speed again in the Speed menu; the PC runs at its own speed either way.</p>
+    <div class="note"><span class="nt">By the way</span>The PC Transporter in EmuBuddy is new. It follows the card in the MAME emulator, by R. Belmont, from Peter Ferrie&rsquo;s study of the card; the V30 is MAME&rsquo;s NEC processor. The card&rsquo;s manual also names <kbd>Shift</kbd> with <kbd>Caps Lock</kbd> pressed twice to open the Control Panel while the PC runs; that has not been tried in EmuBuddy. It was tested with FreeDOS: it starts from the hard disk file and from a 360K floppy, takes typed and pasted letters, digits and punctuation, and lists and copies files on 360K and 720K disks, with the same results as MAME. MS-DOS, Windows 3.0 and CGA games have not been tried yet. As in MAME: FreeDOS&rsquo;s FORMAT does not finish a floppy; with two floppy drives set up, DOS still finds only one, and treats B: as a second name for A:; and after a PC disk is swapped, DOS may go on showing the old disk&rsquo;s files. The PC&rsquo;s date shows 1980 with the card&rsquo;s clock program, also in MAME. Whether the PC&rsquo;s speaker sounds has not been checked; MAME&rsquo;s card has no PC sound either.</div>
 
     <h2>FujiNet</h2>
     <p>FujiNet is a network and storage device for old computers. On an Apple II it is a row of devices on the disk port: eight disk drives, a network device, a clock, a printer and more. Programs made for FujiNet reach the Internet through it, and its drives hold disk images from this computer or from servers on the Internet.</p>
@@ -695,7 +704,7 @@
       <tr><td>Floppy disk</td><td>A floppy disk image, if the game comes on one</td></tr>
       <tr><td>The boxes</td><td>Sound card, Internet and Printer plug in the Mockingboard, the Uthernet II and a printer. Fast runs the game at 16 MHz. Full screen and Curved screen set the display. Untick Status bar for a game without the bar of speed and drive lights under the picture, for example in full screen.</td></tr>
     </table>
-    <p>Click Save. For everything else, click More settings: the ROM file, the memory, any speed, the card in each slot, all eleven drives, the shared folder, the bridge folder and the size of the window.</p>
+    <p>Click Save. For everything else, click More settings: the ROM file, the memory, any speed, the card in each slot, all eleven drives, the shared folder, the bridge folder and the size of the window. With the PC Transporter in slot 4, PC disk there is the PC floppy for its TransDrive 1.</p>
     <p>Duplicate in the menu makes a copy of the selected game, which is the quickest way to a second set-up that differs in one thing. Delete removes a game from the shelf; its disks stay where they are.</p>
 
     <h2>Pictures</h2>
@@ -745,7 +754,7 @@
     <p>Everything in EmuBuddy&rsquo;s menus can also be set when you start it from a terminal or a script. You never need this to use EmuBuddy. It is there for shortcuts, scripts and other front ends, and its options follow the ones of the MAME emulator&rsquo;s <code>apple2gs</code>, so start scripts written for MAME need little change.</p>
     <pre>EmuBuddy [apple2gs] [options] [disk image or folder ...]</pre>
     <p>On a Mac the program is inside the application: <code>/Applications/EmuBuddy.app/Contents/MacOS/EmuBuddy</code>.</p>
-    <p>The options hold for that one start. Nothing of them is saved, so your everyday set-up stays as it was, unless you add <code>-save</code>. An example:</p>
+    <p>The options hold for that one start. Nothing of them is saved, so your everyday set-up stays as it was, unless you add <code>-save</code>. That goes for changes you make while such a start runs, too, the Control Panel of the IIgs included: they are gone at the next start. An example:</p>
     <pre>EmuBuddy apple2gs -rom ROM03 -hard1 System6.hdv -flop3 Game.2mg -sl1 imagewriter -sl4 uthernet2 -mhz 16 -scale 2 -share ~/IIgsFiles</pre>
 
     <h2>Disks</h2>
@@ -840,6 +849,7 @@
     <h2>Cards, network and printing</h2>
     <table class="keys wide">
       <tr><td>The IIgs does not see a card</td><td>Set its slot to Your Card in the Control Panel of the IIgs and restart the IIgs (Chapter 4).</td></tr>
+      <tr><td><i>PC Transporter card not found</i></td><td>Choose PC Transporter for slot 4 in the Slots window, and set slot 4 to Your Card in the Control Panel of the IIgs (Chapter 4). If the setting is gone at the next start, EmuBuddy ran with options on the command line: set it again in a start without them, or add <code>-save</code>.</td></tr>
       <tr><td>The network does not connect</td><td>Check that the Uthernet II is plugged in, in the Slots window, and that Marinetti uses the Uthernet II link layer with the same slot. If it still does not connect, set that slot to Your Card (Chapter 4).</td></tr>
       <tr><td>The browser cannot open a site</td><td>Set the web gateway as its proxy (Chapter 5). The Web gateway line of the Slots window tells you whether the gateway is running; it needs Python 3.</td></tr>
       <tr><td>A web page comes out empty</td><td>The page is put together by scripts, which the gateway removes. Try the site&rsquo;s plain or mobile version, if it has one.</td></tr>
@@ -890,6 +900,7 @@
 
     <h2>The settings file</h2>
     <p>EmuBuddy keeps your everyday set-up, the disks in the drives, the cards in the slots, the speed and the window, in a text file named <code>emubuddy.config</code>. It looks for the file in the folder it was started from, then in your home folder, then beside the program, and makes a new one in the first of these places where it may write. You do not need to open the file: everything in it is set from the menus. To start EmuBuddy as new, quit it and move the file away.</p>
+    <p>Because the folder EmuBuddy is started from comes first, an <code>emubuddy.config</code> there, even an empty one, is used in place of the one in your home folder, and your set-up seems lost. This can happen when you start EmuBuddy from a terminal. Move that file away, or name the file to use with <code>-cfg</code>.</p>
     <div class="note"><span class="nt">By the way</span>Each game of the Launcher has a settings file of its own, so games never change your everyday set-up.</div>
   </div>
 </section>
