@@ -115,6 +115,7 @@ set(GSPLUS_CORE_SOURCES
     ssi263/ssi263.c
     ssi263/ssi263dsp.c
     votrax/votrax.c
+    pctransporter.c
     romfile.c
     compile_time.c
 )

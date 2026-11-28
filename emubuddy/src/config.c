@@ -188,6 +188,8 @@ extern char *g_fujinet_program;		/* fujinet_run.c: its folder */
 int	hsscsi_attach(int on, const char *iigs_rom);
 int	hsscsi_is_cd_image(const char *name);
 int	g_uthernet2_slot = 4;		/* slot of the Uthernet II card, 0 = none */
+extern int g_pctransporter_slot;	/* pctransporter.c: its slot, 0 = none */
+void	pctransporter_attach(int slot);
 
 int	g_fullscreen = 0;	/* fullscreen state; applied live, F11 also toggles it */
 int	g_borderless = 0;	/* no window title bar / border */
@@ -479,6 +481,8 @@ Cfg_menu g_cfg_main_menu[] = {
 { "Web gateway port (0 = off)", KNMP(g_webgate_port), CFGTYPE_INT },
 { "AppleTalk network,0,Off,1,LocalTalk over UDP", KNMP(g_appletalk), CFGTYPE_INT },
 { "Uthernet II slot,0,None,3,Slot 3,4,Slot 4", KNMP(g_uthernet2_slot),
+		CFGTYPE_INT },
+{ "PC Transporter slot,0,None,4,Slot 4", KNMP(g_pctransporter_slot),
 		CFGTYPE_INT },
 { "Speed,0,Unlimited,1,1.0MHz,2,2.8MHz,3,8.0MHz (Zip)",
 		KNMP(g_limit_speed), CFGTYPE_INT },
@@ -1433,6 +1437,11 @@ config_load_roms()
 	if(hsscsi_attach(g_slot7_scsi == 2, &g_cfg_tmp_path[0]) != 0) {
 		g_slot7_scsi = 1;
 	}
+	/* EmuBuddy: the PC Transporter (slot 4 holds it or the Mockingboard) */
+	if(g_pctransporter_slot == 4) {
+		g_slot4_mockingboard = 0;
+	}
+	pctransporter_attach(g_pctransporter_slot);
 	for(i = 0; (g_slot7_scsi == 1) && i < 256; i++) {
 		// Place HD PROM in slot 7 (only if the SCSI card is plugged in)
 		g_rom_cards_ptr[0x700 + i] = g_rom_c700[i];

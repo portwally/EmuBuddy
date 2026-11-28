@@ -16,12 +16,15 @@ extern int	g_slot4_mockingboard;
 extern int	g_mb_speech;		/* mbspeech.c: speech chips 0-2 */
 extern int	g_slot7_scsi;
 extern int	g_uthernet2_slot;
+extern int	g_pctransporter_slot;	/* pctransporter.c */
+void		pctransporter_attach(int slot);
 extern int	g_config_kegs_update_needed;
 void		cfg_file_update_ptr(char **strptr, const char *str, int need_update);
 void		scc_config_changed(int port, int cfg_changed, int remote_changed,
 						int serial_dev_changed);
 
 #define ROW_H	34
+#define SEG_X	160	/* where the choices start */
 
 extern int	g_fujinet;		/* smartport.c: FujiNet on or off */
 extern int	g_fujinet_slot;		/* 0 with the hard disks, 2 slot 2 */
@@ -35,7 +38,7 @@ extern int	g_mb_sc01;
 
 typedef struct {
 	const char	*name;		/* what the slot is for */
-	const char	*labels[4];
+	const char	*labels[5];
 	int		n;		/* number of choices, 0 = fixed */
 	unsigned	enabled;	/* bit i: choice i selectable */
 	const char	*fixed;		/* text for fixed slots */
@@ -45,7 +48,7 @@ static const SlotDef g_slots[7] = {
 	{ "Printer Port", { "Idle", "Modem", "ImageWriter", "PostScript" }, 4, 15, NULL },
 	{ "Modem Port", { "Idle", "Modem", "FujiNet", NULL }, 3, 7, NULL },
 	{ "Video / Net", { "Empty", "Overlay", "Second Sight", "Uthernet II" }, 4, 15, NULL },
-	{ "Sound / Net", { "Empty", "Mockingboard", "Phasor", "Uthernet II" }, 4, 15, NULL },
+	{ "Sound / Net", { "Empty", "Mockingboard", "Phasor", "Uthernet II", "PC Transporter" }, 5, 31, NULL },
 	{ "3.5\" Drives", { NULL, NULL, NULL, NULL }, 0, 0, "Built in (see Drives)" },
 	{ "5.25\" Drives", { NULL, NULL, NULL, NULL }, 0, 0, "Built in (see Drives)" },
 	{ "Storage", { "Empty", "Hard Disk Card", "HS SCSI Card", NULL }, 3, 7, NULL },
@@ -70,7 +73,11 @@ slot_current(int i)
 		return g_serial_cfg[1] == 1 ? 1 : (g_serial_cfg[1] == 0 ? 0 : -1);
 	case 2: return g_uthernet2_slot == 3 ? 3 : g_secondsight ? 2 :
 						(g_voc_enable ? 1 : 0);
-	case 3:	/* 1 Mockingboard, 2 Phasor (g_slot4_mockingboard), 3 Uthernet II */
+	case 3:	/* 1 Mockingboard, 2 Phasor (g_slot4_mockingboard), 3 Uthernet II,
+		 * 4 PC Transporter */
+		if(g_pctransporter_slot == 4) {
+			return 4;
+		}
 		if(g_slot4_mockingboard == 1 || g_slot4_mockingboard == 2) {
 			return g_slot4_mockingboard;
 		}
@@ -141,6 +148,8 @@ apply(void)
 	g_secondsight = g_pend[2] == 2;
 	g_slot4_mockingboard = (g_pend[3] == 1 || g_pend[3] == 2) ? g_pend[3] : 0;
 	g_uthernet2_slot = (g_pend[2] == 3) ? 3 : (g_pend[3] == 3) ? 4 : 0;
+	g_pctransporter_slot = (g_pend[3] == 4) ? 4 : 0;
+	pctransporter_attach(g_pctransporter_slot);	/* in or out at once */
 	g_slot7_scsi = g_pend[6];	/* 0 empty, 1 hard disk card, 2 HS SCSI */
 	g_config_kegs_update_needed = 1;
 	if(restart) {
@@ -187,10 +196,10 @@ slots_draw(UiWindow *win, int cx, int cy)
 		ui_draw_text(cx + 10, cy + y + 6, label, UI_BLACK);
 		ui_draw_text(cx + 70, cy + y + 6, s->name, UI_BLACK);
 		if(s->n == 0) {
-			ui_draw_text(cx + 196, cy + y + 6, s->fixed, UI_GREY);
+			ui_draw_text(cx + SEG_X, cy + y + 6, s->fixed, UI_GREY);
 			continue;
 		}
-		if(ui_segment(win, cx, cy, 196, y + 2, cw - 196 - 10, 24,
+		if(ui_segment(win, cx, cy, SEG_X, y + 2, cw - SEG_X - 10, 24,
 				s->labels, s->n, &g_pend[i], s->enabled)) {
 			/* there is one Uthernet II card: slot 3 or slot 4 */
 			if(i == 2 && g_pend[2] == 3 && g_pend[3] == 3) {
@@ -273,7 +282,8 @@ ui_slots_toggle(void)
 	}
 	load_pending();
 	snprintf(g_slots_win.title, sizeof(g_slots_win.title), "Slots");
-	g_slots_win.w = 620;		/* four choices of up to "Mockingboard" */
+	g_slots_win.w = 640;		/* five choices (ui_segment sizes them by their labels); at
+				 * most 640, the width of the screen */
 	g_slots_win.h = UI_TITLE_H + 6 + 7 * ROW_H + 4 + 119 + 8 + 24 + 12;
 	g_rom_found = hsscsi_rom_found();
 	g_sc01_found = mbspeech_sc01_rom_found();

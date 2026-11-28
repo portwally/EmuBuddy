@@ -182,6 +182,27 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
 - Slots window choice, config key, CLI `-sl4 pctransporter` (and `-sl2`).
 - Test: the system disk boots, finds the card, tests its memory and loads the BIOS into `$A0000`. Compare the card's RAM with MAME's (`EMUBUDDY_DUMPRAM`, or a card RAM dump).
 
+### Phase 2 results (2026-11-28, done)
+
+- **The card:** `emubuddy/src/pctransporter.c`, a `Slot_card` ported from MAME's `pc_xporter.cpp`. It covers:
+  - the 768 KB RAM;
+  - the `$C800` port mailbox (PC ports `$000-$3FF`);
+  - the `$CC00` and `$CE00` windows and the `$CF00-$CF04` pointer. Pointer writes to `$B0000-$BFFFF` also reach a 16 KB CGA memory, as in MAME;
+  - `$CF30-$CF32`, the control register pair and the handshake. The V30 lines are kept and read back, but the V30 isn't run yet;
+  - the card's IRQ to the IIgs (`IRQ_PENDING_PCT`, raised only by a pending PC transfer, so not yet);
+  - the reset, as MAME's: the V30 is to be held in HALT, and the status bits at `$CF31` stay as they are.
+  - `$CF20-$CF27` (the ISM) and the other `$CFxx` bytes are plain storage for now. The CGA registers `$CF2C-$CF2F` are stored as ports `$3D6-$3D9`.
+- **Slot 4:** `moremem.c` now gives a card with firmware in slot 4 its `$C400` page (read and write), before the Mockingboard. Setting `PC Transporter slot` (`g_pctransporter_slot`, 0 or 4). CLI: `-sl4 pctransporter` (or `pct`); the other `-sl4` choices take it out.
+- **Slots window:** slot 4 has a fifth choice, PC Transporter. The window grew to 640 pixels, the width of EmuBuddy's screen, and every row's buttons now start at x=160 instead of 196. `ui_segment` (`ui.c`, used only by this window) now sizes the buttons by their labels when a label doesn't fit an equal share. Tested headless: choosing it and Apply put the card in at once, no restart ("Slots applied"). A config file with only `g_pctransporter_slot = 4` brings it back at startup. Writing the setting uses EmuBuddy's usual config table, but wasn't run: test runs with command-line options are "This run only".
+- **Slot 2:** not done. The user chose slot 4 as the default, and slot 2 can follow in phase 6 if wanted.
+- **Debugging:** `EMUBUDDY_PCT_LOG=1/2/3` logs the control writes, all `$CFxx` writes, and also the reads. `EMUBUDDY_PCT_DUMP=<file>` writes the card RAM at each V30 start (`<file>.1`, `.2`, …) and at the end (`<file>.end`).
+- **Test,** headless, from a copy of the FreeDOS test disk (`-hard1`), the card in slot 4 (BRAM `$24`=1), choosing `1` in the startup menu:
+  - The Apple side writes the same `$CF30-$CF32` sequence as on MAME. MAME's run was recorded with a Lua write tap, the card in slot 7 and in slot 4 (BRAM from `tools/rtc.slot4card`).
+  - It starts the V30 twice: first for the coprocessor check (`FNINIT`/`FNSTSW` at the reset vector), then for the PC's BIOS.
+  - Between the two it writes its title and a warning on the PC screen: "MOUSE HANDLER: MOUSE CARD NOT FOUND … Press any key to continue". Slot 4 is the IIgs mouse slot; MAME shows the same in slot 4. After a key it goes on.
+  - **The card's whole 768 KB is identical to MAME's at both V30 starts,** with the card in slot 4 in both: 0 bytes different. That includes the PC-screen area, the port routing table at `$BF400` and the vector byte at `$BFFFE`. MAME's RAM was read through the card's own pointer (`$CF00-$CF03`) from the Lua script. With MAME in slot 7, only the mouse warning's text differs.
+  - After the second start, AEPC.SYSTEM waits for the PC (`$CF31` bit 7 written over and over), as expected without the V30.
+
 ### Phase 3: the PC runs
 
 - Wire the V30 to the card:
@@ -197,6 +218,7 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
   2. MS-DOS boots to `A>` or `C>`;
   3. `DIR` lists the files.
 - Read the result from the CGA text memory at `$B8000` (before the picture exists), and check keys through `EMUBUDDY_KEYS`.
+- **The clock and the year 2000:** the PC gets its date from the Apple's clock (the Apple side fills `$CAC1-$CAC5`: year, month, day, hour, minute). The PC Transporter software needs Little Blue's `APLCLOCK.EXE` (the "Aplclock Utility", the Y2K fix, from the user) to get years from 2000 on right. Copy it onto the test disk's `MSDOSVOL`, run it from `AUTOEXEC.BAT`, and check that DOS shows today's date. A copy is in the reference folder under `dos/`; like the system disks, EmuBuddy doesn't ship it.
 
 ### Phase 4: the CGA picture
 

@@ -934,10 +934,25 @@ int
 ui_segment(UiWindow *win, int cx, int cy, int x, int y, int w, int h,
 	const char **labels, int n, int *sel, unsigned enabled)
 {
-	int	i, cw = w / n, changed = 0;
+	int	i, cw = w / n, changed = 0, pos[17], tw[16], need = 0, roomy = 1;
 
+	/* equal widths, unless a label doesn't fit its share: then each
+	 * button gets its label's width and an equal part of the rest */
+	for(i = 0; i < n && i < 16; i++) {
+		tw[i] = ui_text_width(labels[i]) + 8;
+		need += tw[i];
+		if(tw[i] > cw) {
+			roomy = 0;
+		}
+	}
+	pos[0] = 0;
+	for(i = 0; i < n && i < 16; i++) {
+		pos[i + 1] = (roomy || need > w) ? (i + 1) * cw :
+				pos[i] + tw[i] + (w - need) / n;
+	}
 	for(i = 0; i < n; i++) {
-		int	bx = x + i * cw, bw = (i == n - 1) ? w - i * cw : cw;
+		int	bx = x + pos[i], bw = (i == n - 1) ? w - pos[i] :
+							pos[i + 1] - pos[i];
 		int	on = (enabled >> i) & 1, chosen = (i == *sel);
 		long	id = widget_id(bx, y) ^ 0x7777;
 		int	inside = on && ui_mouse_in(win, cx, cy, bx, y, bw, h);
