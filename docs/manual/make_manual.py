@@ -109,6 +109,7 @@ INDEX = [
     ("SCSI card", ["SCSI"]),
     ("Share a Folder", ["Share a Folder", "Share Folder"]),
     ("shared folders", ["shared folder", "Shared folder"]),
+    ("interlaced Super Hi-Res", ["interlaced Super Hi-Res"]),
     ("Second Sight VGA card", ["Second Sight"]),
     ("AppleSqueezer", ["AppleSqueezer"]),
     ("ShrinkIt archives", ["ShrinkIt"]),

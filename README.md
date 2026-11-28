@@ -169,6 +169,10 @@ which EmuBuddy does not ship: `341-0803.bin` or MAME's `a2hsscsi.zip`, next to y
 **SCSI ROM...** in the Slots window. With this card, a
 hard disk has to be in its drive when the IIgs starts; a CD can go in at any time.
 
+**Video Overlay Card** (slot 3, "Overlay" in the Slots window): of Apple's card, EmuBuddy has the interlaced Super
+Hi-Res mode, 640×400 or 320×400 pixels from both main and auxiliary memory, for the programs written for it. The video
+mixing (genlock, overlay) is not emulated. It comes from KEGS; no card ROM is needed.
+
 **Second Sight** (slot 3) is Sequential Systems' VGA card of 1993. While a program uses one of its VGA modes, the
 window shows the card's picture (up to 640×480 in 256 or 32,768 colours, and 40- or 80-column text) instead of the
 IIgs's, as a monitor on the card would. Programs for it are few: Brutal Deluxe's *The Return of Cogito* and the image
