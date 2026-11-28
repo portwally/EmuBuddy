@@ -22,7 +22,7 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
 | Question | Proposal |
 |---|---|
 | Reference for the card | **MAME's `src/devices/bus/a2bus/pc_xporter.cpp`** (R. Belmont, reverse-engineered by Peter Ferrie, **BSD-3-Clause**). Since its rework on 2026-09-24, MS-DOS and Windows 3.0 run on it. Its notes describe every register (`$C800–$CFFF`, `$CF20–$CF37`). A BSD-3 port into GPL 3 EmuBuddy works, as with the Votrax: license file in the folder, credit in the manual. |
-| V30 CPU | Port **MAME's NEC core** (`src/devices/cpu/nec/`: `nec.cpp`, `necinstr.hxx`, `necea.h`, `necmodrm.h`, `necpriv.ipp`; BSD-3) to C in `emubuddy/src/v30/`. MAME's card runs DOS on this exact core, V30 quirks included. Most of it is already C-style macros; only the device and memory framework is replaced, as with `votrax.c`. |
+| V30 CPU | Port **MAME's NEC core** (`src/devices/cpu/nec/`: `nec.cpp`, `necinstr.hxx`, `necea.h`, `necmodrm.h`, `necpriv.ipp`; BSD-3) into `emubuddy/src/v30/`. MAME's card runs DOS on this exact core, V30 quirks included. Done in phase 1 as C++ with a C interface (`v30.h`), like `imagewriter.cpp`: MAME's instruction files stay unchanged in `v30/mame/`, and only the device and memory framework is replaced. |
 | Fallback CPU core | A GPL-2-or-later or permissive C 8086/80186 core, e.g. PCem's or VirtualXT's. Use only if porting MAME's core turns out too large. Its license must be checked first. |
 | PC chips | Written new in C, small: 8253 timer (3 counters), 8237 DMA (4 channels, as MAME's `PCXPORT_DMAC` variant), speaker, CGA 6845 + picture. MAME's 8259 is only a stub on this card: the Apple side software runs the interrupt controller and raises the V30's INT through `$CF30/$CF31`. |
 | Slot | The card uses EmuBuddy's generic slot card interface (`slotcard.h`: `$C0n0`, `$Cs00`, `$C800–$CFFF`), so it can go in any slot 1–7. Slots window: offer it in **slot 4** (choices Empty / Mockingboard / Phasor / Uthernet II / PC Transporter) and in **slot 2** (instead of the modem port). The user decides the default; until then, Empty. |
@@ -142,6 +142,35 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
   - instruction tests checked against MAME's own run;
   - if a free test set for the V20/V30 exists (e.g. the SingleStepTests suites), use it as test data only, never shipped, and check its license first.
 - Done when the tests pass and 10 seconds of V30 code at 7.16 MHz cost under a second of CPU time.
+
+### Phase 1 results (2026-11-28, done)
+
+- **The core:** `emubuddy/src/v30/` (`v30.h`, `v30.cpp`, `mame/`, `LICENSE`, `README.md`), from MAME commit ef242a94.
+  - MAME's instruction files are copied unchanged, except for one fix (below). `v30.cpp` carries `nec.cpp`'s frame: prefetch, reset, interrupts, `execute_run` and the odd-word I/O latch.
+  - Kept from MAME: the I/O access retry (`v30_retry_access`) the card's 6502 handshake can use, the interrupt acknowledge callback that supplies the vector, and NMI and POLL.
+  - The card's HALT and RESET lines are the card's own job: it doesn't call `v30_run` while halted, and calls `v30_reset`.
+  - Memory below a set size is a plain array (`fast_mem`); the rest goes through callbacks.
+  - The main build compiles it (`-std=c++17`); a local build of the whole app passes. The Windows and Linux CI builds will compile it after the next push. Nothing calls it yet.
+  - Not tested yet: the card's own stall path. MAME's card rewinds IP from inside the port callback and suspends the CPU; the test uses `v30_retry_access` instead. Phase 2 covers this.
+- **Tests:** `build/test_v30` (`tests/test_v30.c`, CMake target `test_v30`).
+  - A hand-assembled program, run as V30 and as V20, covers arithmetic, LOOP, memory, the stack, DAA, DIV, OUT, an IN retried once, and an interrupt that wakes HLT, then IRET. All pass.
+  - **Speed:** 10 s of V30 time at 7.16 MHz takes 0.09 s of CPU time on this Mac, against a 1 s limit. That holds with the RAM as a plain array and with every access through the callbacks, the way the card's BIOS at F0000 will be read.
+- **Hardware test suite:** `build/test_v30 --moo --v30 <folder>` runs the SingleStepTests V20 suite.
+  - **Why not MAME's own run:** the instruction files are copied unchanged, so comparing with MAME would only check the frame around them. A suite recorded on a real chip checks the frame and MAME's code together. "Done" means every remaining failure is explained, not that none remain.
+  - **The suite:** Daniel Balsom, MIT, recorded on a real NEC V20. There is no V30 suite, and the V20 has the same instruction set.
+  - **Where it is:** all 361 files, 657 MB, in the reference folder under `singlesteptests-v20/`, not in EmuBuddy. `flagmasks.txt` is made from the suite's `metadata.json` and supplies the undefined-flag masks.
+  - **What is compared:** registers, flags under the masks, and every byte written. Cycle counts are not compared.
+  - **Result with the V30 settings** (the card's): 3,082,038 of 3,125,000 pass (98.6%). In V20 mode: 94.3%. MAME's V20 mode lacks the V30 fixes for DAA, DAS, AAA, AAS, IMUL and shifts, which the real V20 shares.
+- **Fixed in MAME's code:** `ENTER` with a nesting level of 2 or more.
+  - MAME read the outer frame pointers from the new BP instead of the old one, and reserved the locals before the pushes.
+  - It now follows the 80186/V20 order and passes 1,999 of 2,000.
+  - The fix is marked `EmuBuddy:` in `mame/necinstr.hxx`. It is worth offering to MAME.
+- **What still fails** (42,962 tests). All of it is MAME's own behaviour. The first four groups are things DOS programs don't use:
+  - 30,000: the undefined opcodes 63, 66 and 67. MAME decodes them as one byte; the V20 reads a ModR/M byte.
+  - 5,561: the NEC-only REPC/REPNC prefixes on MOVS, STOS, LODS, INS and OUTS. The V20 repeats them like REP; MAME stops on CY.
+  - 4,033: the NEC-only BCD string instructions ADD4S, SUB4S and CMP4S, on the suite's random, non-BCD data.
+  - 3,353: the NEC-only bit-field instructions INS and EXT.
+  - 15: a word at segment offset FFFFh. The V20 takes the second byte from offset 0 of the segment; MAME takes the next linear address. Any program can do this, but it's rare (an odd stack pointer, a word at the very end of a segment).
 
 ### Phase 2: the card without the V30
 

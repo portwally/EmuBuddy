@@ -249,6 +249,21 @@ enable_language(CXX)
 set(EMUBUDDY_PRINTER_SOURCES imagewriter.cpp iw_font.c printer_scc.c printer_ps.c tool_find.c video_rec.c finder_probe.c ui_printer.c)
 set_source_files_properties(imagewriter.cpp PROPERTIES COMPILE_OPTIONS "-w;-std=c++11")
 
+# NEC V30 core for the PC Transporter (MAME's nec core, C++ with a C
+# interface, BSD-3-Clause; see v30/README.md)
+set(EMUBUDDY_V30_SOURCES v30/v30.cpp)
+set_source_files_properties(v30/v30.cpp PROPERTIES COMPILE_OPTIONS "-std=c++17")
+
+# Host test for the V30 core (not built by default):
+#   cmake --build build --target test_v30 && build/test_v30
+#   build/test_v30 --moo [--v30] <folder of the SingleStepTests V20 MOO files>
+add_executable(test_v30 EXCLUDE_FROM_ALL tests/test_v30.c tests/test_v30_moo.c ${EMUBUDDY_V30_SOURCES})
+find_package(ZLIB)
+if(ZLIB_FOUND)
+    target_compile_definitions(test_v30 PRIVATE HAVE_ZLIB)
+    target_link_libraries(test_v30 PRIVATE ZLIB::ZLIB)
+endif()
+
 add_executable(gsplus-sdl
     sdl_driver.c
     sdl_snd_driver.c
@@ -268,6 +283,7 @@ add_executable(gsplus-sdl
     fujinet_run.c
     ${EMUBUDDY_NET_SOURCES}
     ${EMUBUDDY_PRINTER_SOURCES}
+    ${EMUBUDDY_V30_SOURCES}
 )
 target_link_libraries(gsplus-sdl PRIVATE gsplus_core_sdl SDL3::SDL3)
 if(SLIRP_FOUND)
