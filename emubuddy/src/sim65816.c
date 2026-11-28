@@ -39,6 +39,7 @@ extern char *g_argv0_path;
 #define EV_VID_UPD		7
 #define EV_MOCKINGBOARD		8
 #define EV_MBSPEECH		9		/* EmuBuddy: Mockingboard speech chips */
+#define EV_PCT			10		/* EmuBuddy: the PC Transporter's V30 */
 
 extern int g_stepping;
 
@@ -1011,6 +1012,24 @@ add_event_mbspeech(dword64 dfcyc)
 	add_event_entry(dfcyc, EV_MBSPEECH);
 }
 
+/* EmuBuddy: the PC Transporter runs its V30 up to dfcyc (pctransporter.c) */
+void	pctransporter_event(dword64 dfcyc);
+
+void
+add_event_pct(dword64 dfcyc)
+{
+	if(dfcyc < g_cur_dfcyc) {
+		dfcyc = g_cur_dfcyc;
+	}
+	add_event_entry(dfcyc, EV_PCT);
+}
+
+void
+remove_event_pct(void)
+{
+	(void)remove_event_entry(EV_PCT, 0xff);
+}
+
 void
 remove_event_mockingboard()
 {
@@ -1323,6 +1342,9 @@ run_a2_one_vbl()
 				break;
 			case EV_MBSPEECH:
 				mbspeech_event(dfcyc);
+				break;
+			case EV_PCT:
+				pctransporter_event(dfcyc);
 				break;
 			default:
 				printf("Unknown event: %d!\n", type);

@@ -1769,19 +1769,26 @@ sdl_dev_mouse(Window_info *win, int frames)
 /* EMUBUDDY_KEYS="frame:combo;..." presses a key, e.g. "cmd+o", "return",
  * "down", "shift+3", "ctrl+cmd+escape" (SDL key names; "cmd" is the Open-Apple
  * key, "opt" Option; "semi" is the ; key, because a ; ends an entry). The key
- * goes down at frame and up 3 frames later. */
+ * goes down at frame and up 3 frames later, or n frames later with "/n"
+ * ("shift+semi/30"). */
 static void
 sdl_dev_keys(Window_info *win, int frames)
 {
 	const char	*p = getenv("EMUBUDDY_KEYS");
-	int		f, n, down, nmods, i;
-	char		combo[64], *name, *plus;
+	int		f, n, down, nmods, i, hold;
+	char		combo[64], *name, *plus, *slash;
 	SDL_Scancode	mods[4], key;
 	SDL_Keymod	km;
 
 	while(p && sscanf(p, "%d:%63[^;]%n", &f, combo, &n) == 2) {
+		hold = 3;
+		slash = strchr(combo, '/');
+		if(slash) {
+			*slash = 0;
+			hold = atoi(slash + 1) > 0 ? atoi(slash + 1) : 3;
+		}
 		down = (f == frames);
-		if(down || f + 3 == frames) {
+		if(down || f + hold == frames) {
 			nmods = 0;
 			km = SDL_KMOD_NONE;
 			name = combo;
@@ -2354,6 +2361,10 @@ sdl_blur_kernel(int blur, float *weight)
  * card's border colour.  Returns 1 if it drew. */
 static SDL_Texture	*g_ss_tex = NULL;
 static int		g_ss_tex_w = 0, g_ss_tex_h = 0;
+/* EmuBuddy: the PC Transporter's CGA picture, shown the same way while its
+ *  PC runs (pctransporter.c) */
+int	pctransporter_picture(word32 **pix, int *w, int *h, word32 *border,
+								int *changed);
 
 static int
 sdl_render_secondsight(Window_info *win, int w, int h)
@@ -2364,7 +2375,8 @@ sdl_render_secondsight(Window_info *win, int w, int h)
 	int		pw, ph, changed;
 	float		fw, fh;
 
-	if(!secondsight_picture(&pix, &pw, &ph, &border, &changed)) {
+	if(!pctransporter_picture(&pix, &pw, &ph, &border, &changed) &&
+		!secondsight_picture(&pix, &pw, &ph, &border, &changed)) {
 		return 0;
 	}
 	if(!g_ss_tex || pw != g_ss_tex_w || ph != g_ss_tex_h) {
@@ -2392,7 +2404,7 @@ sdl_render_secondsight(Window_info *win, int w, int h)
 	dst.w = (float)w;
 	dst.h = (float)h;
 	SDL_RenderFillRect(r, &dst);
-	/* every VGA mode fills a 4:3 monitor */
+	/* every VGA (and CGA) mode fills a 4:3 monitor */
 	fh = (float)h;
 	fw = fh * 4.0f / 3.0f;
 	if(fw > (float)w) {

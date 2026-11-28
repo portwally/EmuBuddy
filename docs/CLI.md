@@ -34,9 +34,11 @@ Images: `.po .hdv .2mg .dsk .do .woz .dc .shk .sdk` and more.
 | `-sl1 <card>` | `imagewriter`, `postscript` (also `laserwriter`), `modem`, `none` (printer port) |
 | `-sl2 <card>` | `modem`, `imagewriter`, `postscript`, `fujinet` (the FujiNet as a card of its own: the IIgs can start up from it, and it works next to the High-Speed SCSI Card), `none` (modem port) |
 | `-sl3 <card>` | `uthernet2`, `voc` (Video Overlay Card), `secondsight` (Second Sight VGA card), `none` |
-| `-sl4 <card>` | `mockingboard`, `phasor` (Applied Engineering's Phasor: four sound chips), `uthernet2`, `pctransporter` (Applied Engineering's PC Transporter; in progress: its PC doesn't run yet), `none` |
+| `-sl4 <card>` | `mockingboard`, `phasor` (Applied Engineering's Phasor: four sound chips), `uthernet2`, `pctransporter` (Applied Engineering's PC Transporter; in progress, see `-cgarom`), `none` |
 | `-mbspeech <n>` | speech chips (SSI-263) on the Mockingboard or Phasor: `0`, `1` (default) or `2` |
 | `-sc01rom <file>` | ROM of the Votrax SC-01 speech chip (`sc01a.bin`, or MAME's `votrax.zip`) |
+| `-cgarom <file>` | The PC Transporter's CGA character ROM (IBM's `5788005.u33`, or MAME's `cga.zip`); looked for next to the IIgs ROM. Without it, the IIgs's characters stand in |
+| `-pcflop1 <img>`, `-pcflop2 <img>` | PC disk images (`.img`, raw sectors: 160K-360K, or 720K) in the PC Transporter's TransDrive 1 (5.25") and TransDrive 2 (3.5"); also in the Drives window when the card is plugged in |
 | `-sc01 on\|off` | the SC-01 on the Mockingboard or Phasor (on when its ROM is found) |
 | `-sl7 <card>` | `hd` (the Hard Disk Card; `scsi` and `cffa2` mean the same), `hsscsi` (Apple II High-Speed SCSI Card), `none` |
 

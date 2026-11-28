@@ -32,6 +32,9 @@ void		fujinet_run_poll(void);	/* fujinet_run.c */
 int		hsscsi_is_cd_image(const char *name);
 int		hsscsi_drive_is_cd(int unit);
 extern int	g_cur_a2_stat;
+int		pctransporter_slot(void);	/* pctransporter.c */
+extern char	*g_pct_flop1, *g_pct_flop2;
+#include "transdrive.h"
 extern int	g_bridge_off;
 
 #define N_RECENT	10
@@ -510,6 +513,32 @@ drive_insert(int slot, int drive, const char *path)
 	return 1;
 }
 
+/* The PC Transporter's TransDrives (drive 0 = 5.25" 360K, 1 = 3.5" 720K):
+ * PC disk images, kept in the settings like the other drives. */
+static void
+pct_insert(int drive, const char *path)
+{
+	if(transdrive_insert(drive, path) != 0) {
+		ui_message("%s is not a PC disk image (360K or 720K)",
+							base_name(path));
+		return;
+	}
+	cfg_file_update_ptr(drive ? &g_pct_flop2 : &g_pct_flop1, (char *)path, 1);
+	recent_add(path);
+	ui_message("Inserted %s in TransDrive %d", base_name(path), drive + 1);
+}
+
+static void
+pct_eject(int drive)
+{
+	if(!transdrive_path(drive)[0]) {
+		return;
+	}
+	transdrive_eject(drive);
+	cfg_file_update_ptr(drive ? &g_pct_flop2 : &g_pct_flop1, "", 1);
+	ui_message("Ejected TransDrive %d", drive + 1);
+}
+
 /* Choose a drive for a disk image: the first empty drive of the right kind. */
 void
 ui_insert_auto(const char *path)
@@ -622,6 +651,13 @@ ui_eject_all(void)
 			}
 		}
 	}
+	for(d = 0; d < 2; d++) {
+		if(transdrive_path(d)[0]) {
+			transdrive_eject(d);
+			cfg_file_update_ptr(d ? &g_pct_flop2 : &g_pct_flop1,
+								"", 1);
+		}
+	}
 	ui_message("All disks ejected");
 }
 
@@ -632,6 +668,7 @@ ui_eject_all(void)
 #define DR_VISIBLE	11		/* 2 + 2 floppies, 7 SCSI drives */
 #define DR_TOP		4
 #define DR_SB_W		14
+#define PCT_ROW		40		/* a row's "slot" for the TransDrives */
 
 typedef struct { int slot, drive; } DriveRow;
 static DriveRow	g_rows[40];
@@ -651,6 +688,9 @@ rows_build(void)
 	}
 	for(d = 0; d < 2; d++) {
 		g_rows[g_nrows].slot = 6; g_rows[g_nrows++].drive = d;
+	}
+	for(d = 0; pctransporter_slot() && d < 2; d++) {
+		g_rows[g_nrows].slot = PCT_ROW; g_rows[g_nrows++].drive = d;
 	}
 	for(d = 0; d < MAX_C7_DISKS && g_nrows < 40; d++) {
 		/* the 7 SCSI drives always; others only if a saved setup has one;
@@ -676,6 +716,10 @@ fit_text(char *out, size_t n, const char *s, int max_w)
 static void
 drive_pick(const char *path)
 {
+	if(g_pick_slot == PCT_ROW) {
+		pct_insert(g_pick_drive, path);
+		return;
+	}
 	drive_insert(g_pick_slot, g_pick_drive, path);
 }
 
@@ -699,7 +743,71 @@ drives_drop(UiWindow *win, int x, int y, const char *path)
 	if(r < 0 || x >= win->w - 2 - DR_SB_W) {
 		return 0;			/* not on a row: auto-place */
 	}
+	if(g_rows[r].slot == PCT_ROW) {
+		pct_insert(g_rows[r].drive, path);
+		return 1;
+	}
 	return drive_insert(g_rows[r].slot, g_rows[r].drive, path);
+}
+
+/* a TransDrive's row: "PC" and TD1/TD2, the PC disk image, Lock shown
+ * (a read-only file), Eject */
+static void
+pct_row_draw(UiWindow *win, int cx, int cy, int y, int drive, int drop,
+			int name_x, int name_w, int lock_x, int eject_x)
+{
+	int	cw = win->w - 2;
+	const char *path = transdrive_path(drive);
+	int	occupied = path[0] != 0;
+	char	label[16], shown[300];
+
+	if(drop) {
+		ui_fill(cx, cy + y, cw - DR_SB_W, DR_ROW_H, UI_BLACK);
+		ui_fill(cx + 2, cy + y + 2, cw - DR_SB_W - 4, DR_ROW_H - 4,
+								UI_WHITE);
+	}
+	ui_hline(cx, cy + y + DR_ROW_H - 1, cw - DR_SB_W, UI_LGREY);
+	if(drive == 0) {		/* the PC Transporter starts here */
+		ui_hline(cx, cy + y, cw - DR_SB_W, UI_BLACK);
+	}
+	ui_frame(cx + 6, cy + y + 3, 32, 20, UI_BLACK);
+	if(occupied) {
+		ui_fill(cx + 7, cy + y + 4, 30, 18, UI_BLACK);
+	}
+	ui_draw_text(cx + 6 + (32 - ui_text_width("PC")) / 2, cy + y + 5,
+				"PC", occupied ? UI_WHITE : UI_BLACK);
+	snprintf(label, sizeof(label), "TD%d", drive + 1);
+	ui_draw_text(cx + 44, cy + y + 5, label, UI_BLACK);
+	if(occupied) {
+		fit_text(shown, sizeof(shown), base_name(path), name_w);
+		ui_draw_text(cx + name_x, cy + y + 5, shown, UI_BLACK);
+	} else {
+		ui_draw_text(cx + name_x, cy + y + 5,
+			drive ? "(empty: PC 3.5\" 720K)" : "(empty: PC 5.25\" 360K)",
+			UI_GREY);
+	}
+	if(ui_hit(win, cx, cy, 0, y, lock_x - 4, DR_ROW_H - 1)) {
+		g_pick_slot = PCT_ROW;
+		g_pick_drive = drive;
+		ui_file_browser_open("Choose PC Disk Image", drive_pick);
+	}
+	if(occupied && !transdrive_read_only(drive)) {
+		int v = transdrive_locked(drive);
+
+		if(ui_checkbox(win, cx, cy, lock_x, y + 5, "Lock", &v)) {
+			transdrive_set_lock(drive, !transdrive_locked(drive));
+		}
+	} else {
+		ui_draw_text(cx + lock_x + 18, cy + y + 5, "Lock",
+					occupied ? UI_BLACK : UI_LGREY);
+		if(occupied) {		/* read-only file: locked */
+			ui_fill(cx + lock_x + 2, cy + y + 8, 10, 10, UI_BLACK);
+		}
+	}
+	if(ui_button(win, cx, cy, eject_x, y + 2, 54, DR_ROW_H - 5, "Eject",
+								occupied)) {
+		pct_eject(drive);
+	}
 }
 
 static void
@@ -732,6 +840,11 @@ drives_draw(UiWindow *win, int cx, int cy)
 		}
 		slot = g_rows[r].slot;
 		drive = g_rows[r].drive;
+		if(slot == PCT_ROW) {
+			pct_row_draw(win, cx, cy, y, drive, r == drop_row,
+					name_x, name_w, lock_x, eject_x);
+			continue;
+		}
 		dsk = iwm_get_dsk_from_slot_drive(slot, drive);
 		occupied = dsk->fd >= 0;
 		kind = (slot == 5) ? "3.5" : (slot == 6) ? "5.25" :

@@ -190,6 +190,10 @@ int	hsscsi_is_cd_image(const char *name);
 int	g_uthernet2_slot = 4;		/* slot of the Uthernet II card, 0 = none */
 extern int g_pctransporter_slot;	/* pctransporter.c: its slot, 0 = none */
 void	pctransporter_attach(int slot);
+void	pctransporter_set_rom_dir(const char *iigs_rom);
+extern char *g_pct_cga_rom;		/* pctransporter.c: the CGA ROM file */
+extern char *g_pct_flop1, *g_pct_flop2;	/* pctransporter.c: TransDrive disks */
+extern int g_pct_show_pc;		/* pctransporter.c: show the PC screen */
 
 int	g_fullscreen = 0;	/* fullscreen state; applied live, F11 also toggles it */
 int	g_borderless = 0;	/* no window title bar / border */
@@ -483,6 +487,11 @@ Cfg_menu g_cfg_main_menu[] = {
 { "Uthernet II slot,0,None,3,Slot 3,4,Slot 4", KNMP(g_uthernet2_slot),
 		CFGTYPE_INT },
 { "PC Transporter slot,0,None,4,Slot 4", KNMP(g_pctransporter_slot),
+		CFGTYPE_INT },
+{ "PC Transporter CGA ROM", KNMP(g_pct_cga_rom), CFGTYPE_STR },
+{ "PC Transporter TransDrive 1 (5.25\")", KNMP(g_pct_flop1), CFGTYPE_STR },
+{ "PC Transporter TransDrive 2 (3.5\")", KNMP(g_pct_flop2), CFGTYPE_STR },
+{ "PC Transporter screen,0,IIgs,1,PC while it runs", KNMP(g_pct_show_pc),
 		CFGTYPE_INT },
 { "Speed,0,Unlimited,1,1.0MHz,2,2.8MHz,3,8.0MHz (Zip)",
 		KNMP(g_limit_speed), CFGTYPE_INT },
@@ -1441,6 +1450,7 @@ config_load_roms()
 	if(g_pctransporter_slot == 4) {
 		g_slot4_mockingboard = 0;
 	}
+	pctransporter_set_rom_dir(&g_cfg_tmp_path[0]);	/* the CGA ROM may be there */
 	pctransporter_attach(g_pctransporter_slot);
 	for(i = 0; (g_slot7_scsi == 1) && i < 256; i++) {
 		// Place HD PROM in slot 7 (only if the SCSI card is plugged in)

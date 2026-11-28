@@ -68,7 +68,7 @@ enum {
 	CMD_PASTE = 45, CMD_COPY_SCREEN, CMD_CONTROLLERS,
 	CMD_SIZE_1 = 50, CMD_SIZE_2, CMD_SIZE_3, CMD_SIZE_4,
 	CMD_SHOT_WIN = 55, CMD_RECORD, CMD_DROPDEST, CMD_SHOWSHARE, CMD_BRIDGE, CMD_BRIDGE_OFF, CMD_SKIN_IIGS, CMD_SKIN_SYS, CMD_INSTALL_RECEIVE, CMD_AUTOSHARE,
-	CMD_ABOUT = 40,
+	CMD_ABOUT = 40, CMD_PCT_SCREEN = 41,
 	CMD_RECENT0 = 60,		/* 60..69 */
 };
 #define N_RECENT 10
@@ -123,6 +123,7 @@ static const UiMenuItem view_items[] = {
 	{ "Full Screen", CMD_FULLSCREEN, "F11", 0 },
 	{ "CRT Effect", CMD_CRT, "Ctrl-F11", 0 },
 	{ "Scanlines", CMD_SCANLINES, "Shift-F11", 0 },
+	{ "PC Transporter Screen", CMD_PCT_SCREEN, "Ctrl-F5", 0 },
 	{ "", 0, NULL, UI_MI_SEP },
 	{ "Core Debug Lines", CMD_CORE_STATUS, NULL, 0 },
 };
@@ -133,6 +134,11 @@ static const UiMenuItem edit_items[] = {
 static const UiMenuItem help_items[] = {
 	{ "About EmuBuddy", CMD_ABOUT, NULL, 0 },
 };
+
+extern int	g_config_kegs_update_needed;
+/* pctransporter.c: the PC Transporter's screen */
+int	pctransporter_screen_state(void);
+void	pctransporter_toggle_screen(void);
 
 #define N(a)	((int)(sizeof(a) / sizeof((a)[0])))
 static UiMenu g_menus[] = {
@@ -667,6 +673,14 @@ app_command(int id)
 	case CMD_SCANLINES:
 		g_scanline_simulator = g_scanline_simulator ? 0 : 50;
 		break;
+	case CMD_PCT_SCREEN:		/* the PC's screen or the IIgs's */
+		if(pctransporter_screen_state() >= 0) {
+			pctransporter_toggle_screen();
+			g_config_kegs_update_needed = 1;
+			ui_message(pctransporter_screen_state() ?
+				"PC screen while the PC runs" : "IIgs screen");
+		}
+		break;
 	case CMD_SCREENSHOT: sdl_request_screenshot(); break;
 	case CMD_SHOT_WIN: sdl_request_window_screenshot(); break;
 	case CMD_RECORD: sdl_request_record_toggle(); break;
@@ -724,6 +738,11 @@ app_item_state(int id)
 	case CMD_CRT: return g_crt ? UI_MI_CHECKED : 0;
 	case CMD_CORE_STATUS: return g_status_enable ? UI_MI_CHECKED : 0;
 	case CMD_SCANLINES: return g_scanline_simulator ? UI_MI_CHECKED : 0;
+	case CMD_PCT_SCREEN: {
+		int st = pctransporter_screen_state();
+
+		return st < 0 ? UI_MI_DISABLED : (st ? UI_MI_CHECKED : 0);
+	}
 	}
 	return 0;
 }
@@ -829,6 +848,12 @@ app_hotkey(int sc, int mods)
 	case SDL_SCANCODE_F2: cmd = CMD_DRIVES; break;
 	case SDL_SCANCODE_F3: cmd = CMD_PAUSE; break;
 	case SDL_SCANCODE_F4: cmd = CMD_SLOTS; break;
+	case SDL_SCANCODE_F5:			/* Ctrl-F5: the PC's screen */
+		if(mods < 0 || !(mods & SDL_KMOD_CTRL)) {
+			return 0;
+		}
+		cmd = CMD_PCT_SCREEN;
+		break;
 	case SDL_SCANCODE_F7: return 1;
 	default: return 0;
 	}

@@ -95,6 +95,10 @@ usage(void)
 "  -hsscsirom <file>              ROM of the High-Speed SCSI Card (341-0803.bin or a zip)\n"
 "  -sc01rom <file>                ROM of the Votrax SC-01 speech chip (sc01a.bin or\n"
 "                                 MAME's votrax.zip; looked for next to the IIgs ROM)\n"
+"  -cgarom <file>                 the PC Transporter's CGA character ROM (MAME's cga.zip\n"
+"                                 or 5788005.u33; looked for next to the IIgs ROM)\n"
+"  -pcflop1 <img> -pcflop2 <img>  PC disk images (.img, 360K / 720K) in the PC Transporter's\n"
+"                                 TransDrive 1 (5.25\") and TransDrive 2 (3.5\")\n"
 "  -sc01 on | off                 the SC-01 on the Mockingboard (on when its ROM is found)\n"
 "  -fujinet on | off              FujiNet: its devices follow the hard disks of the hard disk\n"
 "                                 card; needs FujiNet-PC running on this computer\n"
@@ -453,7 +457,8 @@ emubuddy_cli(int *pargc, char ***pargv)
 				is(o, "-resolution") || is(o, "-scale") ||
 				is(o, "-rompath") || is(o, "-scanlines") ||
 				is(o, "-cdrom") || is(o, "-hsscsirom") ||
-				is(o, "-sc01rom") || is(o, "-sc01") ||
+				is(o, "-sc01rom") || is(o, "-sc01") || is(o, "-cgarom") ||
+				is(o, "-pcflop1") || is(o, "-pcflop2") ||
 				is(o, "-fujinet") || is(o, "-fujinetport") ||
 				is(o, "-fujinetpc") ||
 				is(o, "-title") || is(o, "-profile") || is(o, "-quitshot") || is(o, "-screen"))) {
@@ -505,6 +510,12 @@ emubuddy_cli(int *pargc, char ***pargv)
 		} else if(is(o, "-sc01rom")) {
 			emit2("-g_sc01_rom", v);
 			check("ROM", v);
+		} else if(is(o, "-cgarom")) {
+			emit2("-g_pct_cga_rom", v);
+			check("ROM", v);
+		} else if(is(o, "-pcflop1") || is(o, "-pcflop2")) {
+			emit2(is(o, "-pcflop1") ? "-g_pct_flop1" : "-g_pct_flop2", v);
+			check("disk", v);
 		} else if(is(o, "-sc01")) {
 			if(is(v, "on")) {
 				emit2("-g_mb_sc01", "1");

@@ -220,6 +220,27 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
 - Read the result from the CGA text memory at `$B8000` (before the picture exists), and check keys through `EMUBUDDY_KEYS`.
 - **The clock and the year 2000:** the PC gets its date from the Apple's clock (the Apple side fills `$CAC1-$CAC5`: year, month, day, hour, minute). The PC Transporter software needs Little Blue's `APLCLOCK.EXE` (the "Aplclock Utility", the Y2K fix, from the user) to get years from 2000 on right. Copy it onto the test disk's `MSDOSVOL`, run it from `AUTOEXEC.BAT`, and check that DOS shows today's date. A copy is in the reference folder under `dos/`; like the system disks, EmuBuddy doesn't ship it.
 
+### Phase 3 results (2026-11-28, done)
+
+- **The V30 runs on the card** (`pctransporter.c`), wired as in MAME's card:
+  - **Memory:** the card's RAM at `$00000-$AFFFF`, the BIOS (RAM `$A0000`) again at `$F0000`, and the CGA's 16 KB at `$B8000`, mirrored at `$BC000`.
+  - **Ports `$000-$3FF`:** the mailbox. The routing table at `$BF400` says which ports the 6502 serves. Touching one stops the V30 and raises the card's IRQ, with the port at `$CF34/$CF35` and the direction and size in `$CF31`. `$CF32` lets the V30 go on. A read the 6502 must answer is run again (MAME's `m_pc_in_restart`).
+  - **Interrupts:** INT through `$CF31/$CF30` bit 6; the vector comes from `$BFFFE` on the acknowledge.
+  - **HALT and RESET:** `$CF31/$CF30` bits 5 and 4. The V30 stays off until the first HALT release, as MAME's `set_disable`.
+  - **The CGA's registers** `$3D0-$3DF`, for the V30 and the Apple side: the 6845 index and data, mode, color, and the status port `$3DA`. Its retrace bits follow the V30's clock: 456 clocks a line, 262 lines.
+- **Timing:** the V30 runs at 7.16 MHz, exactly 7 clocks to each 1 MHz IIgs cycle. A new event (`EV_PCT`, `sim65816.c`) runs it once per scan line, in emulated time, so it keeps step with the 65816 at any speed setting.
+- **Not added, as in MAME:** the 8253, 8237 and 8259. MAME's card has them as devices, but the V30 can't reach them: its port map is all mailbox (and CGA), and the Apple side software does that work. There is no PC speaker sound in MAME either. If the Apple side turns speaker ports into Apple speaker clicks, that comes for free; not checked.
+- **Test,** headless, a copy of the FreeDOS test disk, card in slot 4:
+  1. The BIOS starts; FreeDOS boots from C: (`MSDOSVOL`) with no floppy and runs `AUTOEXEC.BAT` (`VER`).
+  2. `C:\>` comes up without a key at FreeDOS's F5 pause; MAME needs one there.
+  3. `DIR`, typed on the IIgs keyboard (`EMUBUDDY_TYPE`), lists KERNEL.SYS, COMMAND.COM and AUTOEXEC.BAT.
+  - The screen was read from the CGA memory, which `EMUBUDDY_PCT_DUMP` now also writes, with the mailbox ports. The screen is in 40-column mode.
+- **The clock:** `tools/fatput.py` in the reference folder copies a file into `MSDOSVOL` on a `.po`. With it, APLCLOCK.EXE went onto a copy of the test disk.
+  - It reports itself as "Aplclock Utility V1.3".
+  - It prints the right time, but the date `Tue 1-01-1980`, and DOS's `DATE` stays at 1980.
+  - The Apple side passes the right date: the mailbox holds the year 2026 as a word at ports `$2C0/$2C1`, then month, day, hour and minute at `$2C2-$2C5`.
+  - **MAME shows exactly the same** with the same disk: the year is lost on the PC side, in this APLCLOCK or the card's BIOS, not in the emulation. Open: whether there's a later fixed APLCLOCK, or what else the fix needs.
+
 ### Phase 4: the CGA picture
 
 - 6845 registers (`$CF2C/$CF2D`), mode and colour (`$CF2E/$CF2F`).
@@ -230,11 +251,61 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
   - compare screenshots with MAME's;
   - add an `EMUBUDDY_` variable that saves the PC screen headless.
 
-### Phase 5 (optional): TransDrive floppies
+### Phase 4 results (2026-11-28, done)
+
+- **The picture** (`pctransporter_picture()` in `pctransporter.c`), from the CGA's registers and its 16 KB, as MAME's `isa8_cga_device` draws it:
+  - 40×25 and 80×25 text, from the 6845's displayed columns and rows, character height and start address, with the cursor (and its blink modes) and blinking characters;
+  - 320×200 four colours (both palettes, intensity, the mono bit) and 640×200 two colours, with the even/odd line banks;
+  - the IBM palette with brown, the border colour, and video off.
+- **Shown in the window** as Second Sight's picture is (`sdl_driver.c`): 4:3, scaled to fit, border around it. It shows while the V30 runs, and also while the V30 is halted if the Apple side has drawn on the PC screen since then. That covers the startup title and the "MOUSE CARD NOT FOUND … Press any key" warning in slot 4, which you must see to go on.
+- **The switch:** View > PC Transporter Screen (Ctrl-F5) switches between the PC's screen and the IIgs's while the PC runs. It's saved as the setting `PC Transporter screen`. The item is greyed out without the card.
+- **The font:** IBM's CGA character ROM (`5788005.u33`, its 8×8 font at `$1800`), which EmuBuddy doesn't ship. The user's file is read, as for the SCSI and SC-01 ROMs: the setting `PC Transporter CGA ROM`, the CLI `-cgarom <file>`, or MAME's `cga.zip` / `5788005.u33` next to the IIgs ROM. Without it, the IIgs's own characters stand in for 0-127, with simple shapes for the box and block characters.
+- **Headless:** `EMUBUDDY_PCT_SHOT=<file>` saves the PC's 640×200 picture (PPM) when EmuBuddy ends.
+- **Test,** compared with MAME's CGA snapshots of the same moment, the card in slot 4 in both. Each was **0 pixels different**:
+  - the slot 4 mouse warning (40-column text);
+  - `GFX.COM`, a 49-byte test program (in the reference folder under `dos/`): 320×200 four colours (cyan, magenta, white), then 640×200 two colours;
+  - `TXT80.COM`, 47 bytes: 80×25 text with all 256 characters in all 256 colour combinations (blink and cursor off, since their timing differs).
+  - Also checked: FreeDOS's boot text and `DIR` in the window, the IIgs-character fallback without the ROM, and the View menu switching to the IIgs screen while the PC runs.
+- **Not done:** a window title change. Ctrl-F5 itself is not tested headless: test keys go straight to the IIgs, so the menu item was clicked instead. A CGA game and Windows 3.0 were not tried (none at hand).
+
+### Phase 5: TransDrive floppies
 
 - The ISM at `$CF20–$CF27`, MFM encoding of `.img` images, two drives (360 KB and 720 KB).
 - Drives window entries for them.
 - Test: format, copy and boot a PC floppy image. Only if the user wants PC floppies.
+
+### Phase 5 results (2026-11-28, done)
+
+- **The TransDrive controller** (`transdrive.c`): the ISM, ported from MAME's `swim1.cpp` (its ISM half, reading and writing), with the card's wiring from `pc_xporter.cpp`:
+  - PHASE 0/1 are the drive's DIRECTION and STEP, and TRACK 0 comes back on PHASE 2;
+  - the mode register's enable bits select a drive, which then spins;
+  - HDSEL is inverted for the side, and the write protect is in the handshake register.
+- **The drives:** TransDrive 1 is a 5.25" 360K drive (42 tracks), TransDrive 2 a 3.5" 720K drive (84 tracks), both 300 RPM, MFM at 250 kbit/s.
+  - A disk is a PC disk image (`.img`, raw sectors: 160K, 180K, 320K, 360K or 720K).
+  - The track under the head is built as MFM cells in IBM's layout, with the gaps of MAME's `pc_dsk.cpp`.
+  - What the ISM writes goes into the cells. When the write ends or the head moves, the track is decoded, and every good sector goes back into the image file at once.
+  - The decoding starts where the last write started, so a new sector wins over what is left of the old track. Formatting writes about 95% of a turn, from wherever the disk is: the ISM has no index.
+- **A fast disk:** the Apple side software times the disk with polling loops, which run out far too soon above 2.8 MHz (at "Unlimited", a sector's data was never found). So when the software polls for the next byte, or for room to write one, the ISM's clock runs ahead to the moment it's there (at most a turn). Unlike slowing the 65816 while a drive spins, this works at every speed. Slowing it was tried first, and broke the PC's floppy calls at "Unlimited".
+- **Settings:** `PC Transporter TransDrive 1 (5.25")` and `... 2 (3.5")`, the CLI `-pcflop1` / `-pcflop2`, and two rows in the Drives window while the card is plugged in. The rows are TD1 and TD2: click to choose an image, drop one on them, Lock, Eject; Eject All empties them too. A change is saved like the other drives.
+- **Test,** headless, card in slot 4, on copies (the test disk `FreeDOS boot 360K.img` in TransDrive 1):
+  1. **FreeDOS boots from A:**, at Unlimited speed and at 2.8 MHz, as in MAME. It's faster than MAME: the kernel is in by frame 3000, where MAME needs 9400.
+  2. **`DIR` of A:** lists the same 8 files, serial number 87BE-6273 and 130,048 bytes free, as MAME.
+  3. **Writing:** `COPY FDCONFIG.SYS NEW.TXT` on A:. Afterwards **the image file is byte for byte identical to MAME's** after the same copy, and NEW.TXT equals FDCONFIG.SYS, with both FATs the same.
+  4. **FORMAT** (FreeDOS's) on a blank image inserted after the start:
+     - It formats all 40 tracks: every sector holds its fill byte, and it writes a FreeDOS boot sector labelled EBTEST.
+     - Then it stops with a DOS error writing the FAT ("unknown unit for driver").
+     - Started from a FreeDOS floppy instead, it stops at once with "Format failed, error in first 7 sectors", exactly as MAME does in either case.
+     - Formatting therefore doesn't fully work with FreeDOS's FORMAT, in MAME either. The PC Transporter's own utilities were not tried.
+  - The Drives window rows, Lock, Eject and the saving of the setting were checked with clicks.
+- **Test aids:**
+  - `EMUBUDDY_PCT_INSERT=<frame>:<1|2>:<image>` puts a disk in at a frame;
+  - `EMUBUDDY_PCT_LOG=5` prints the ISM's registers;
+  - `EMUBUDDY_KEYS` takes `/n` to hold a key n frames.
+- **Found on the way (not the TransDrive):**
+  - The PC side gets Shift from the IIgs's `$C025`, read a moment after the key. A test key pressed together with Shift, or pasted text, gives the unshifted character ("A:" arrives as "a;"); a key held longer, or typed as people do, is fine.
+  - The card's `$CF36` is read only once, at the start, and answers 0x83 as in MAME.
+  - Very short test key presses (3 frames) are sometimes missed at the DOS prompt.
+- **Not tested:** TransDrive 2 (the test disk's configuration has no B:), 720K images, and a disk swap seen by DOS (disk change).
 
 ### Phase 6: settings, Launcher, documents
 
