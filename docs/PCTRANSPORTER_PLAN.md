@@ -305,7 +305,10 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
   - The PC side gets Shift from the IIgs's `$C025`, read a moment after the key. A test key pressed together with Shift, or pasted text, gives the unshifted character ("A:" arrives as "a;"); a key held longer, or typed as people do, is fine.
   - The card's `$CF36` is read only once, at the start, and answers 0x83 as in MAME.
   - Very short test key presses (3 frames) are sometimes missed at the DOS prompt.
-- **Not tested:** TransDrive 2 (the test disk's configuration has no B:), 720K images, and a disk swap seen by DOS (disk change).
+- **Tested later (2026-11-28, after phase 6),** EmuBuddy and MAME alike:
+  - **TransDrive 2 with a 720K disk**, set up as A: in the card's Control Panel: `DIR` lists the 12 files, and after a `COPY` to it the image is byte for byte identical to MAME's.
+  - **Both drives at once** (A: TransDrive 1, B: TransDrive 2): DOS still finds only one floppy, and treats B: as a second name for A: ("Insert diskette in drive B:"). MAME does the same.
+  - **A disk swap** in TransDrive 1: `DIR A:` afterwards shows the new disk's serial number with the old disk's files. MAME does the same.
 
 ### Phase 6: settings, Launcher, documents
 
@@ -334,7 +337,7 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
 - **`docs/CARDS_PLAN.md`:** the card in the "what EmuBuddy has" table, marked done.
 - **Not done:**
   - the card in slot 2 (the plan's other proposal; slot 4 is enough so far);
-  - a picture of the PC's screen in the manual;
+  - a picture of the PC's screen in the manual (added afterwards: `img/pctransporter.png`, FreeDOS listing a floppy);
   - a TransDrive 2 field in the Launcher (the Drives window and `-pcflop2` have it).
 
 ## 4. Risks and open points
