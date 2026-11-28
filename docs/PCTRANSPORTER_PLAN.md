@@ -1,6 +1,6 @@
 # PC Transporter: plan
 
-A new card for `docs/CARDS_PLAN.md`. Written 2026-11-27. Nothing is built yet.
+A new card for `docs/CARDS_PLAN.md`. Written 2026-11-27; phases 0–6 done 2026-11-28.
 
 The **PC Transporter** (Applied Engineering, late 1980s) is an IBM PC-XT on an Apple II card. It has:
 
@@ -312,6 +312,30 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
 - Launcher: the slot choice and a PC disk field.
 - README, `docs/CLI.md`, the manual (section, credit for R. Belmont, Peter Ferrie and the MAME NEC core authors, index entry), PDF.
 - Update `docs/CARDS_PLAN.md`.
+
+### Phase 6 results (2026-11-28, done)
+
+- **Launcher:**
+  - `pctransporter` is a fifth choice for slot 4 in the profile editor. The editor is 790 pixels wide now (was 740), so the row fits.
+  - A **PC disk** field (`pcflop1`, TransDrive 1) is the eighth row of the left column. It is passed as `-pcflop1` and shown in the Library's details; it also counts as a disk for the "used by" list and the cover facts. Attract-Mode scripts with `-pcflop1` are read in.
+  - The cover facts say "PC Transporter".
+  - German: "PC-Disk".
+  - Fixed on the way: Choose Screenshot... in the simple editor wrote into the 5.25" drive 2 field (index 15) instead of the Screenshot field (16).
+  - `tests/test_profile.c` checks `-sl4 pctransporter -pcflop1 "..."`; all 5 Launcher tests pass.
+- **README:** slot table, a PC Transporter paragraph (what to bring: the system disk, DOS, `MSDOSVOL`; Ctrl-F5; the CGA ROM; the PC rows of the Drives window; the mouse warning in slot 4), and credits (R. Belmont, Peter Ferrie, MAME's NEC core by Bryan McPhail and others, Olivier Galibert's ISM).
+- **`docs/CLI.md`:** `-sl4 pctransporter` no longer says "in progress".
+- **Manual:**
+  - a section "The PC Transporter" in chapter 4 (setup in three steps, the two screens, the CGA ROM, the PC floppies, and a "By the way" note on what was tested);
+  - PC Transporter Screen in the View menu table and Ctrl-F5 among the function keys;
+  - `-sl4 pctransporter`, `-cgarom` and `-pcflop1/-pcflop2` in the command line chapter;
+  - the credit, index entries "PC Transporter" and "MS-DOS";
+  - new Slots and Drives pictures with the card, taken headless from a copy of System 6 (`EMUBUDDY_DRAWNBAR`, `EMUBUDDY_WSHOT`);
+  - PDF rebuilt (66 pages).
+- **`docs/CARDS_PLAN.md`:** the card in the "what EmuBuddy has" table, marked done.
+- **Not done:**
+  - the card in slot 2 (the plan's other proposal; slot 4 is enough so far);
+  - a picture of the PC's screen in the manual;
+  - a TransDrive 2 field in the Launcher (the Drives window and `-pcflop2` have it).
 
 ## 4. Risks and open points
 

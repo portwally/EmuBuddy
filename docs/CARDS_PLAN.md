@@ -10,7 +10,7 @@ Second Sight card (`docs/SECONDSIGHT_PLAN.md`). Nothing here is decided; the ord
 | 1 Printer port | Modem, ImageWriter, PostScript printer, AppleTalk |
 | 2 Modem port | Modem, FujiNet (as a card of its own), AppleTalk |
 | 3 | Video Overlay Card (interlaced Super Hi-Res only), Second Sight VGA card, Uthernet II |
-| 4 | Mockingboard (two AY-3-8913, up to two SSI-263 speech chips, Votrax SC-01 with its ROM), Phasor (four AY-3-8913), Uthernet II |
+| 4 | Mockingboard (two AY-3-8913, up to two SSI-263 speech chips, Votrax SC-01 with its ROM), Phasor (four AY-3-8913), Uthernet II, PC Transporter (NEC V30, CGA, TransDrive floppies) |
 | 5, 6 | The built-in 3.5" and 5.25" drives |
 | 7 | Hard Disk Card (seven hard disks), Apple II High-Speed SCSI Card with CD-ROM |
 | Not a slot | ZipGS accelerator (8–128 MHz), memory expansion 0–8 MB |
@@ -80,7 +80,7 @@ documentation.
 | **TransWarp GS** | the other IIgs accelerator | its control panel | medium | ZipGS already covers speed |
 | **Video Overlay Card, the rest** | genlock, overlay, dissolve | nothing useful without a video source | small | not worth it |
 | **VidHD** | modern HDMI card with extra wide modes | programs using VidHD's "SHR+" modes | medium–large | needs its register description from its maker |
-| **PC Transporter** (Applied Engineering) | a PC-XT (NEC V30, 768 KB, CGA) on a card | MS-DOS and PC programs on the IIgs | large | MAME's card (BSD-3) runs DOS and Windows 3.0 since 2026-09; plan: `docs/PCTRANSPORTER_PLAN.md` |
+| **PC Transporter** (Applied Engineering) | a PC-XT (NEC V30, 768 KB, CGA) on a card | MS-DOS and PC programs on the IIgs | large | MAME's card (BSD-3) runs DOS and Windows 3.0 since 2026-09; plan: `docs/PCTRANSPORTER_PLAN.md`; done 2026-11-28 |
 | **CoGS** | open item from the FujiNet work | — | — | ask its author first (see `docs/FUJINET_PLAN.md`) |
 
 Not useful in an emulator: clock cards (the IIgs has a clock), Super Serial Card (the IIgs has two serial ports), Disk
@@ -96,6 +96,8 @@ them).
 4. **Uthernet (I)** only if a program that needs it turns up.
 5. **The AppleSqueezer card itself**, VidHD, CFFA 3000, RamFAST: only with documentation from their makers or a
    user who needs them.
+6. **PC Transporter**, not in the order above but asked for: done 2026-11-28 (`docs/PCTRANSPORTER_PLAN.md`, phases
+   0–6).
 
 Each card gets a plan of its own, as for SCSI, FujiNet and Second Sight, before work starts.
 

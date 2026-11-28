@@ -29,7 +29,7 @@
   <p class="legal-title">EmuBuddy User&rsquo;s Guide</p>
   <p>For EmuBuddy 1.1</p>
   <p>&copy; 2026 Walter Tengler. EmuBuddy is free software under the GNU General Public License, version 3. You may copy this guide and give it away, whole and unchanged.</p>
-  <p>EmuBuddy is built on KEGS, the Apple IIgs emulator by Kent Dickey, through GSplus by Dagen Brock, which brought KEGS to SDL. The ImageWriter II emulation comes from the GSport and GSplus line of emulators, and AppleTalk follows the LocalTalk support Peter Neubauer wrote for GSport. The SSI-263 speech chip is Tamas Geczy&rsquo;s chip model, under the MIT license, and the Votrax SC-01 is a port of Olivier Galibert&rsquo;s model in MAME, under the BSD-3-Clause license. The font of EmuBuddy&rsquo;s menus and windows is Shaston 640 by Kreative Software. EmuBuddy uses SDL for its window, input and sound, and libslirp for its network. Ghostscript and FFmpeg are separate programs under their own licenses; EmuBuddy only calls them when you ask for PostScript printing or a video recording.</p>
+  <p>EmuBuddy is built on KEGS, the Apple IIgs emulator by Kent Dickey, through GSplus by Dagen Brock, which brought KEGS to SDL. The ImageWriter II emulation comes from the GSport and GSplus line of emulators, and AppleTalk follows the LocalTalk support Peter Neubauer wrote for GSport. The SSI-263 speech chip is Tamas Geczy&rsquo;s chip model, under the MIT license, and the Votrax SC-01 is a port of Olivier Galibert&rsquo;s model in MAME, under the BSD-3-Clause license. The PC Transporter is a port of R. Belmont&rsquo;s card in MAME, from Peter Ferrie&rsquo;s reverse engineering, with MAME&rsquo;s NEC V30 processor by Bryan McPhail and others and Olivier Galibert&rsquo;s ISM floppy controller, all under the BSD-3-Clause license. The font of EmuBuddy&rsquo;s menus and windows is Shaston 640 by Kreative Software. EmuBuddy uses SDL for its window, input and sound, and libslirp for its network. Ghostscript and FFmpeg are separate programs under their own licenses; EmuBuddy only calls them when you ask for PostScript printing or a video recording.</p>
   <p>EmuBuddy is an independent program. It is not made, sold or endorsed by Apple Inc., and it does not contain the Apple IIgs ROM. Apple, Apple IIgs, GS/OS, ProDOS, ImageWriter, Macintosh and macOS are trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation. Linux is a trademark of Linus Torvalds. Other names are trademarks of their owners.</p>
   <p>This guide is set in Apple Garamond, as Apple&rsquo;s own guides of the time were. The screen pictures were taken from EmuBuddy running Apple&rsquo;s System 6.0.4.</p>
   <p>The homepage: portwally.github.io/EmuBuddy</p>
@@ -313,7 +313,7 @@
       <tr><td>Slot 2, the modem port</td><td>Idle, or a modem that dials Internet addresses in place of phone numbers, for terminal programs</td></tr>
       <tr><td>Either port</td><td>AppleTalk, when the IIgs itself is set to use the port for it. You do not choose that here (Chapter 5).</td></tr>
       <tr><td>Slot 3</td><td>Empty, a Video Overlay Card, the Second Sight VGA card or an Uthernet II network card (see below)</td></tr>
-      <tr><td>Slot 4</td><td>Empty, a Mockingboard or Phasor sound card (see below) or an Uthernet II network card (Chapter 5)</td></tr>
+      <tr><td>Slot 4</td><td>Empty, a Mockingboard or Phasor sound card (see below), an Uthernet II network card (Chapter 5) or the PC Transporter (see below)</td></tr>
       <tr><td>Slots 5 and 6</td><td>The built-in 3.5-inch and 5.25-inch drives</td></tr>
       <tr><td>Slot 7</td><td>Empty, the Hard Disk Card with its seven hard disks, or the High-Speed SCSI Card (see below)</td></tr>
     </table>
@@ -353,6 +353,20 @@
     <p>A program finds the card only when slot 4 is set to Your Card in the Control Panel of the IIgs (see below). Nearly all Mockingboard programs are for ProDOS 8 or DOS 3.3.</p>
     <p><b>The Votrax SC-01.</b> The first Mockingboards, the Sound/Speech I, spoke with a different chip, the Votrax SC-01, and a few old programs talk only through it. EmuBuddy has it too, but it needs the chip&rsquo;s ROM, a file of 512 bytes that EmuBuddy does not come with: <code>sc01a.bin</code>, or the file <code>votrax.zip</code> of the MAME emulator, which holds it. Put it next to the IIgs ROM file, or name it with <code>-sc01rom</code>. The last line of the Slots window says whether it was found. The SC-01 and the SSI-263 chips can be on the card together, as in other emulators; a program uses the one it knows.</p>
     <div class="note"><span class="nt">By the way</span>The speech chip is Tamas Geczy&rsquo;s model of the SSI-263, which makes every sound from the chip&rsquo;s own phoneme table rather than from recordings. Both cards pass mb-audit, Tom Charlesworth&rsquo;s test disk for these cards, with and without the SC-01. The SC-01 is MAME&rsquo;s model of the chip, by Olivier Galibert. mb-audit only finds a card at 1 MHz; normal programs do not mind the speed. How the speech and the Phasor&rsquo;s music sound has not been compared with real cards yet.</div>
+
+    <h2>The PC Transporter</h2>
+    <p>Applied Engineering&rsquo;s PC Transporter is an IBM PC on a card: an NEC V30 processor at 7.16 MHz, 768 KB of its own memory and CGA graphics. With it the IIgs runs MS-DOS and PC programs, while the IIgs lends the PC its keyboard, its disks and its clock. EmuBuddy runs the card&rsquo;s PC next to the IIgs, at the PC&rsquo;s own speed, whatever speed you chose for the IIgs.</p>
+    <p>The card has no ROM: its software, on the PC Transporter system disk, starts the PC and serves it. EmuBuddy does not come with that disk, nor with DOS. Version 2.0 of the system disk and the card&rsquo;s manual are on the Apple II Documentation Project; DOS is your own MS-DOS, or the free FreeDOS. The PC&rsquo;s hard disk is a file named <code>MSDOSVOL</code> on a ProDOS disk, which the system disk&rsquo;s utilities make; DOS is installed onto it as on a PC.</p>
+    <ol>
+      <li>Choose PC Transporter for slot 4 in the Slots window and click Apply.</li>
+      <li>Set slot 4 to Your Card in the Control Panel of the IIgs (see below), and restart the IIgs.</li>
+      <li>Start the PC Transporter system disk. When the PC starts, the window shows the PC&rsquo;s screen.</li>
+    </ol>
+    <p>Slot 4 is the slot of the IIgs&rsquo;s mouse, so the PC has no mouse there. At the start it says so, with &ldquo;Mouse card not found&rdquo;: press a key and it goes on.</p>
+    <p><b>The two screens.</b> While the PC runs, the window shows the PC&rsquo;s screen, at the shape of a PC monitor, 4:3. <b>PC Transporter Screen</b> in the View menu, or <span class="nb"><kbd>Control</kbd>-<kbd>F5</kbd></span>, switches between the PC&rsquo;s screen and the IIgs&rsquo;s, as owners did with a switch box between two monitors. The PC shows 40- and 80-column text and the CGA&rsquo;s two graphics modes, 320&times;200 in four colours and 640&times;200 in two.</p>
+    <p><b>The PC&rsquo;s characters.</b> The CGA draws text with IBM&rsquo;s own character set, from a ROM chip on the card. EmuBuddy does not come with it: the file is <code>5788005.u33</code>, or the file <code>cga.zip</code> of the MAME emulator, which holds it. Put it next to the IIgs ROM file, or name it with <code>-cgarom</code>. Without it, the IIgs&rsquo;s own characters stand in, with simple shapes for the PC&rsquo;s lines and blocks.</p>
+    <p><b>PC floppy disks.</b> The card&rsquo;s TransDrive connector took two PC floppy drives. While the card is plugged in, the Drives window has a row for each: TD1, a 5.25-inch drive for 360K disks, and TD2, a 3.5-inch drive for 720K disks. Click a row to choose a PC disk image (<code>.img</code>, the sectors of the disk one after the other), or drop one on it; Lock and Eject work as for the IIgs&rsquo;s drives. What the PC writes goes into the image file at once. The PC Transporter&rsquo;s own setup decides which drive is A: and B:.</p>
+    <div class="note"><span class="nt">By the way</span>The PC Transporter in EmuBuddy is new. It follows the card in the MAME emulator, by R. Belmont, from Peter Ferrie&rsquo;s study of the card; the V30 is MAME&rsquo;s NEC processor. It was tested with FreeDOS: it starts from the hard disk file and from a 360K floppy, and lists and copies files, with the same results as MAME. MS-DOS, Windows 3.0, CGA games and the 3.5-inch drive have not been tried yet. FreeDOS&rsquo;s FORMAT does not finish a floppy, in MAME either. The PC&rsquo;s date shows 1980 with the card&rsquo;s clock program, also in MAME. Whether the PC&rsquo;s speaker sounds has not been checked; MAME&rsquo;s card has no PC sound either.</div>
 
     <h2>FujiNet</h2>
     <p>FujiNet is a network and storage device for old computers. On an Apple II it is a row of devices on the disk port: eight disk drives, a network device, a clock, a printer and more. Programs made for FujiNet reach the Internet through it, and its drives hold disk images from this computer or from servers on the Internet.</p>
@@ -532,6 +546,7 @@
       <tr><td>Full Screen</td><td>Fills the screen with the IIgs. <kbd>F11</kbd> switches it on and off.</td></tr>
       <tr><td>CRT Effect</td><td>Curves the picture like the glass of a monitor. <span class="nb"><kbd>Control</kbd>-<kbd>F11</kbd></span></td></tr>
       <tr><td>Scanlines</td><td>Draws the dark lines between the rows of a monitor&rsquo;s picture. <span class="nb"><kbd>Shift</kbd>-<kbd>F11</kbd></span></td></tr>
+      <tr><td>PC Transporter Screen</td><td>While the PC Transporter&rsquo;s PC runs, shows its screen instead of the IIgs&rsquo;s (Chapter 4). <span class="nb"><kbd>Control</kbd>-<kbd>F5</kbd></span></td></tr>
     </table>
     <div class="note"><span class="nt">By the way</span>Core Debug Lines, at the bottom of the View menu, shows figures from inside the emulator. You will not need them.</div>
 
@@ -580,6 +595,7 @@
       <tr><td><kbd>F2</kbd></td><td>The Drives window</td></tr>
       <tr><td><kbd>F3</kbd></td><td>Pause</td></tr>
       <tr><td><kbd>F4</kbd></td><td>The Slots window</td></tr>
+      <tr><td><span class="nb"><kbd>Control</kbd>-<kbd>F5</kbd></span></td><td>PC Transporter Screen</td></tr>
       <tr><td><kbd>F10</kbd></td><td>Save Screenshot</td></tr>
       <tr><td><span class="nb"><kbd>Shift</kbd>-<kbd>F10</kbd></span></td><td>Save Window Screenshot</td></tr>
       <tr><td><span class="nb"><kbd>Control</kbd>-<kbd>F10</kbd></span></td><td>Record Video, start and stop</td></tr>
@@ -742,13 +758,15 @@
       <tr><td><code>-sl1</code> <i>card</i></td><td><code>imagewriter</code>, <code>postscript</code>, <code>modem</code> or <code>none</code></td></tr>
       <tr><td><code>-sl2</code> <i>card</i></td><td><code>modem</code>, <code>imagewriter</code>, <code>postscript</code>, <code>fujinet</code> (the FujiNet as a card of its own) or <code>none</code></td></tr>
       <tr><td><code>-sl3</code> <i>card</i></td><td><code>uthernet2</code>, <code>voc</code> (the Video Overlay Card), <code>secondsight</code> (the Second Sight VGA card) or <code>none</code></td></tr>
-      <tr><td><code>-sl4</code> <i>card</i></td><td><code>mockingboard</code>, <code>phasor</code>, <code>uthernet2</code> or <code>none</code></td></tr>
+      <tr><td><code>-sl4</code> <i>card</i></td><td><code>mockingboard</code>, <code>phasor</code>, <code>uthernet2</code>, <code>pctransporter</code> or <code>none</code></td></tr>
       <tr><td><code>-mbspeech</code> <i>n</i></td><td>Speech chips on the Mockingboard or Phasor: <code>0</code>, <code>1</code> (if not given) or <code>2</code></td></tr>
       <tr><td><code>-sl7</code> <i>card</i></td><td><code>hd</code> (the Hard Disk Card; <code>scsi</code> means the same), <code>hsscsi</code> (the High-Speed SCSI Card) or <code>none</code></td></tr>
       <tr><td><code>-cdrom</code> <i>image</i></td><td>A CD image in the CD-ROM drive of the High-Speed SCSI Card</td></tr>
       <tr><td><code>-hsscsirom</code> <i>file</i></td><td>The ROM file of the High-Speed SCSI Card</td></tr>
       <tr><td><code>-sc01rom</code> <i>file</i></td><td>The ROM file of the Votrax SC-01 speech chip</td></tr>
       <tr><td><code>-sc01</code> <code>on</code> or <code>off</code></td><td>The SC-01 on the Mockingboard or Phasor (on when its ROM is found)</td></tr>
+      <tr><td><code>-cgarom</code> <i>file</i></td><td>The CGA character ROM of the PC Transporter</td></tr>
+      <tr><td><code>-pcflop1</code>, <code>-pcflop2</code> <i>image</i></td><td>PC disk images in the PC Transporter&rsquo;s TransDrive 1 (5.25-inch) and 2 (3.5-inch)</td></tr>
       <tr><td><code>-fujinet</code> <code>on</code> or <code>off</code></td><td>FujiNet, with FujiNet-PC running on this computer</td></tr>
       <tr><td><code>-fujinetport</code> <i>number</i></td><td>The port FujiNet-PC connects to (1985 if not given)</td></tr>
       <tr><td><code>-fujinetpc</code> <i>folder</i></td><td>The folder of FujiNet-PC: EmuBuddy starts and stops it</td></tr>

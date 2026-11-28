@@ -76,6 +76,8 @@ INDEX = [
     ("menu bar", ["menu bar"]),
     ("Mockingboard", ["Mockingboard"]),
     ("Phasor", ["Phasor"]),
+    ("PC Transporter", ["PC Transporter"]),
+    ("MS-DOS", ["MS-DOS"]),
     ("Votrax SC-01", ["SC-01"]),
     ("modem", ["modem"]),
     ("Mount Shared Folder at Start", ["Mount Shared Folder at Start"]),

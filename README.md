@@ -157,7 +157,7 @@ The same convention is used everywhere, so a file can travel in both directions 
 | 1 Printer port | Idle, Modem, ImageWriter (a printer), PostScript (a PostScript printer) |
 | 2 Modem port | Idle, Modem (a virtual modem for telnet and BBS programs) |
 | 3 | Empty, Video Overlay Card, Second Sight VGA card, Uthernet II |
-| 4 | Empty, Mockingboard, Phasor, Uthernet II |
+| 4 | Empty, Mockingboard, Phasor, Uthernet II, PC Transporter |
 | 5, 6 | The built-in disk drives (see Drives) |
 | 7 | Empty, Hard Disk Card (seven hard disks), High-Speed SCSI Card |
 
@@ -181,6 +181,16 @@ One or Two; one is the default, as on most cards sold). Both cards pass the mb-a
 slot 4 only when slot 4 is set to "Your Card" in the IIgs Control Panel. The **Votrax SC-01**, the speech chip of the
 first Mockingboards (Sound/Speech I), is there too when its ROM is found: `sc01a.bin` or MAME's `votrax.zip` next to
 your IIgs ROM file, or `-sc01rom`. EmuBuddy does not ship it.
+
+**PC Transporter** (slot 4) is Applied Engineering's IBM PC on a card: an NEC V30 processor, 768 KB of memory and CGA
+graphics. With it the IIgs runs MS-DOS (or FreeDOS) and PC programs, as owners of the card did. You need the card's
+software, the PC Transporter system disk (2.0 is on the Apple II Documentation Project), and a DOS installed on its
+hard disk file, `MSDOSVOL`, on a ProDOS disk; EmuBuddy ships none of these. Start the system disk: while the PC runs,
+the window shows the PC's screen, and **View > PC Transporter Screen** (Ctrl-F5) switches between the PC's screen and
+the IIgs's. For IBM's own characters, put IBM's CGA character ROM (`5788005.u33`, or MAME's `cga.zip`) next to your
+IIgs ROM file; without it, the IIgs's characters stand in. PC floppy images (`.img`, 360K for TransDrive 1, 720K for
+TransDrive 2) go in the two PC rows of the Drives window. Slot 4 is also the IIgs's mouse slot, so the PC has no mouse
+and says so once at the start: press a key. New and experimental; the manual says what works.
 
 **FujiNet.** With [FujiNet-PC](https://github.com/FujiNetWIFI/fujinet-firmware) running on your computer
 (`./run-fujinet -u http://127.0.0.1:8000`), click **FujiNet On** in the Slots window: the FujiNet's eight disk drives, its
@@ -441,6 +451,9 @@ License, version 3** (see [LICENSE](LICENSE)).
   MIT license), in `emubuddy/src/ssi263/`. The **Votrax SC-01** is a C port of MAME's `votrax.cpp` by Olivier
   Galibert (BSD-3-Clause), in `emubuddy/src/votrax/`. How the Mockingboard and the Phasor behave follows AppleWin's
   notes from real cards and MAME's Mockingboard, and Tom Charlesworth's mb-audit was the test disk.
+- The **PC Transporter** is a port of MAME's `pc_xporter.cpp` by R. Belmont, from Peter Ferrie's reverse engineering
+  of the card. Its **NEC V30** is MAME's NEC core by Bryan McPhail and others (`emubuddy/src/v30/`), and the TransDrive
+  floppy controller is a port of the ISM in MAME's `swim1.cpp` by Olivier Galibert; all BSD-3-Clause.
 - The **Shaston** font used for the menus and windows is the IIgs system font.
 - **SDL3** for windows, input and sound, and **libslirp** for the virtual network.
 - **Ghostscript** and **FFmpeg** are separate programs that EmuBuddy calls when you print PostScript or record

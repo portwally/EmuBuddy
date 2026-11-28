@@ -172,6 +172,7 @@ static const struct { const char *en, *de; } g_text[] = {
 	{ "3.5\" drive 2", "3,5\"-Laufwerk 2" },
 	{ "5.25\" drive 1", "5,25\"-Laufwerk 1" },
 	{ "5.25\" drive 2", "5,25\"-Laufwerk 2" },
+	{ "PC disk", "PC-Disk" },
 	{ "Shared folder", "Geteilter Ordner" },
 	{ "Bridge folder", "Bridge-Ordner" },
 	{ "Cover picture", "Titelbild" },

@@ -280,6 +280,9 @@ profile_build_args(const Profile *p, const char *exe, const char *cfgdir,
 	if((v = profile_get(p, "cdrom"))[0]) {
 		add_path(&o, "-cdrom", v);
 	}
+	if((v = profile_get(p, "pcflop1"))[0]) {	/* the PC Transporter's TransDrive 1 */
+		add_path(&o, "-pcflop1", v);
+	}
 	if((v = profile_get(p, "hsscsirom"))[0]) {
 		add_path(&o, "-hsscsirom", v);
 	}

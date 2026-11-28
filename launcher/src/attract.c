@@ -234,6 +234,10 @@ read_script(const char *path, const char *rompath, Profile *p)
 				resolve(rompath, cwd, t[i + 1], full, sizeof(full));
 				profile_set(p, key, full);
 				i++;
+			} else if(!strcmp(t[i], "-pcflop1") && i + 1 < n) {
+				resolve(rompath, cwd, t[i + 1], full, sizeof(full));
+				profile_set(p, "pcflop1", full);
+				i++;
 			} else if(!strcmp(t[i], "-mhz") && i + 1 < n) {
 				profile_set(p, "mhz", t[++i]);
 			} else if(!strcmp(t[i], "-mbspeech") && i + 1 < n) {

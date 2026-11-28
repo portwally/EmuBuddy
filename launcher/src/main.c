@@ -863,7 +863,7 @@ static Choice g_ch[] = {
 	{ "sl1", { "none", "imagewriter", "postscript", "modem" }, 4, 0 },
 	{ "sl2", { "none", "modem", "imagewriter", "fujinet" }, 4, 0 },
 	{ "sl3", { "none", "uthernet2", "voc", "secondsight" }, 4, 0 },
-	{ "sl4", { "none", "mockingboard", "phasor", "uthernet2" }, 4, 0 },
+	{ "sl4", { "none", "mockingboard", "phasor", "uthernet2", "pctransporter" }, 5, 0 },
 	{ "mbspeech", { "0", "1", "2" }, 3, -1 },
 	{ "sl7", { "none", "scsi", "hsscsi" }, 3, 1 },	/* scsi: the hard disk card */
 	{ "scale", { "1", "2", "3", "4" }, 4, -1 },
@@ -894,6 +894,7 @@ static PathField g_pf[] = {
 	{ "flop4", "3.5\" drive 2", "", 0 },
 	{ "flop2", "5.25\" drive 2", "", 0 },
 	{ "screen", "Screenshot", "", 0 },	/* shown when the Launcher shows screenshots */
+	{ "pcflop1", "PC disk", "", 0 },	/* TransDrive 1, with sl4 = pctransporter */
 };
 #define NPF	((int)(sizeof(g_pf) / sizeof(g_pf[0])))
 
@@ -1079,7 +1080,7 @@ edit_draw(UiWindow *win, int cx, int cy)
 	y += 30;
 	{
 		/* ROM on its own row, then two columns: the 7 hard disks | the 4 floppy drives and the folders */
-		static const int left[] = { 1, 2, 3, 9, 10, 11, 12, -1 }, right[] = { 4, 13, 5, 14, 6, 7, 8, 15 };
+		static const int left[] = { 1, 2, 3, 9, 10, 11, 12, 17 }, right[] = { 4, 13, 5, 14, 6, 7, 8, 15 };
 		int	colw = (win->w - 2 - 20 - 12) / 2, c, r, bl = text_w(T("Lib"), 36), bc = text_w("...", 30), bx = 24;
 
 		/* a narrower label column for the two-column part */
@@ -1213,7 +1214,7 @@ edit_open_full(void)
 {
 	focus_clear();
 	snprintf(g_edit_win.title, sizeof(g_edit_win.title), "%s", g_e.is_new ? T("New Profile") : T("Edit Profile"));
-	g_edit_win.w = 740;
+	g_edit_win.w = 790;		/* slot 4 has five choices */
 	g_edit_win.h = 614 + 24;		/* + the speech-chip row */
 	g_edit_win.modal = 1;
 	g_edit_win.closable = 1;
@@ -1371,8 +1372,8 @@ easy_screen_choose(void)
 {
 	static const SDL_DialogFileFilter filters[] = { { "Pictures", "png;jpg;jpeg;bmp" } };
 
-	g_pick_target = g_pf[15].buf;
-	g_pick_cap = (int)sizeof(g_pf[15].buf);
+	g_pick_target = g_pf[16].buf;		/* the "screen" field */
+	g_pick_cap = (int)sizeof(g_pf[16].buf);
 	SDL_ShowOpenFileDialog(pick_cb, NULL, g_win, filters, 1, NULL, false);
 }
 
@@ -2152,7 +2153,7 @@ lib_draw(UiWindow *win, int cx, int cy)
 		{ "hard2", "Hard disk 2" }, { "hard3", "Hard disk 3" }, { "hard4", "Hard disk 4" },
 		{ "hard5", "Hard disk 5" }, { "hard6", "Hard disk 6" }, { "hard7", "Hard disk 7" },
 		{ "cdrom", "CD-ROM" }, { "flop3", "3.5\" drive 1" }, { "flop4", "3.5\" drive 2" },
-		{ "flop1", "5.25\" drive 1" }, { "flop2", "5.25\" drive 2" }, { "share", "Shared folder" }, { "scale", "Window size" },
+		{ "flop1", "5.25\" drive 1" }, { "flop2", "5.25\" drive 2" }, { "pcflop1", "PC disk" }, { "share", "Shared folder" }, { "scale", "Window size" },
 		{ NULL, NULL } };
 	int	i, y = 10, r;
 
@@ -2198,6 +2199,7 @@ lib_draw(UiWindow *win, int cx, int cy)
 				}
 				int	is_path = !strcmp(keys[i][0], "rom") || !strncmp(keys[i][0], "hard", 4) ||
 						!strncmp(keys[i][0], "flop", 4) || !strcmp(keys[i][0], "share") ||
+						!strcmp(keys[i][0], "pcflop1") ||
 						!strcmp(keys[i][0], "cdrom");
 				int	missing = 0;
 
@@ -2377,7 +2379,7 @@ static void
 used_by(const char *path, char *out, size_t n)
 {
 	static const char *keys[] = { "rom", "hard1", "hard2", "hard3", "hard4", "hard5",
-		"hard6", "hard7", "cdrom", "flop1", "flop2", "flop3", "flop4", NULL };
+		"hard6", "hard7", "cdrom", "flop1", "flop2", "flop3", "flop4", "pcflop1", NULL };
 	char	full[1200];
 
 	out[0] = 0;

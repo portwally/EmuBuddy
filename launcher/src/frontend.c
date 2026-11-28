@@ -599,6 +599,9 @@ facts(const Profile *p, char *out, int n)
 	if(!strcmp(profile_get(p, "sl4"), "mockingboard") || !strcmp(profile_get(p, "sl4"), "phasor")) {
 		fact(out, n, T("Sound card"));
 	}
+	if(!strcmp(profile_get(p, "sl4"), "pctransporter")) {
+		fact(out, n, "PC Transporter");
+	}
 	if(!strcmp(profile_get(p, "sl1"), "imagewriter") || !strcmp(profile_get(p, "sl1"), "postscript")) {
 		fact(out, n, T("Printer"));
 	}
@@ -614,6 +617,7 @@ facts(const Profile *p, char *out, int n)
 		snprintf(k, sizeof(k), "flop%d", i);
 		flop += profile_get(p, k)[0] != 0;
 	}
+	flop += profile_get(p, "pcflop1")[0] != 0;
 	if(hard + flop) {
 		snprintf(t, sizeof(t), hard + flop == 1 ? T("%d disk") : T("%d disks"), hard + flop);
 		fact(out, n, t);

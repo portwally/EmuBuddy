@@ -55,6 +55,15 @@ main(void)
 		CHECK(strstr(line3, "-hsscsirom /roms/a2hsscsi.zip"));
 		CHECK(strstr(line3, "-fujinet on"));
 		CHECK(!strstr(line, "-fujinet"));
+		CHECK(!strstr(line, "-pcflop1"));
+		profile_set(&cd, "sl4", "pctransporter");	/* the PC Transporter with a PC disk */
+		profile_set(&cd, "pcflop1", "/disks/DOS boot.img");
+		n = profile_build_args(&cd, "EmuBuddy", "/data/Games", buf, sizeof(buf),
+					argv, PROFILE_MAX_ARGS, err, sizeof(err));
+		CHECK(n > 0);
+		profile_cmdline(argv, n, line3, sizeof(line3));
+		CHECK(strstr(line3, "-sl4 pctransporter"));
+		CHECK(strstr(line3, "-pcflop1 \"/disks/DOS boot.img\""));
 		n = profile_build_args(&p, "EmuBuddy", "/data/Games", buf, sizeof(buf),
 					argv, PROFILE_MAX_ARGS, err, sizeof(err));
 	}
