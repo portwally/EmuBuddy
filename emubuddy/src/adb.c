@@ -65,6 +65,7 @@ word32	g_adb_layout_lang = 0x0;
 
 word32	g_adb_interrupt_byte = 0;
 int	g_adb_state = ADB_IDLE;
+int	g_adb_c027_read = 0;	/* EmuBuddy: $C027 showed data valid (adb_read_c026) */
 
 word32	g_adb_cmd = (word32)-1;
 int	g_adb_cmd_len = 0;
@@ -360,6 +361,8 @@ adb_init()
 	}
 
 	g_c025_val = 0;
+	adb_memory[0x40] = 0xff;	/* EmuBuddy: no key yet, see adb_maybe_virtual_key_update() */
+	adb_memory[0x41] = 0xff;
 
 	for(i = 0; i < 4; i++) {
 		g_virtual_key_up[i] = -1;
@@ -749,7 +752,17 @@ int
 adb_read_c026()
 {
 	word32	ret;
-	int	i;
+	int	i, armed;
+
+	/* EmuBuddy: as on the real GLU (MAME's keyglu_816_read), a read of
+	 * $C026 takes the waiting data byte only after a $C027 read that
+	 * showed it there (data valid); any other read leaves the byte. The
+	 * real ADB microcontroller takes a moment to answer, so the PC
+	 * Transporter's software reads $C026 once after its last command byte
+	 * and only then waits for data valid: that read must not eat the
+	 * answer, which EmuBuddy has ready at once. */
+	armed = g_adb_c027_read;
+	g_adb_c027_read = 0;
 
 	ret = 0;
 	switch(g_adb_state) {
@@ -777,6 +790,9 @@ adb_read_c026()
 		break;
 	case ADB_SENDING_DATA:
 		ret = g_adb_data[0];
+		if(!armed) {
+			break;		/* EmuBuddy: see above */
+		}
 		for(i = 1; i < g_adb_data_pending; i++) {
 			g_adb_data[i-1] = g_adb_data[i];
 		}
@@ -1161,6 +1177,8 @@ adb_read_c027()
 	if(g_adb_mouse_coord) {
 		ret |= ADB_C027_MOUSE_COORD;
 	}
+	/* EmuBuddy: see adb_read_c026() */
+	g_adb_c027_read = (ret & ADB_C027_DATA_VALID) != 0;
 
 #if 0
 	adb_printf("Read c027: %02x, int_byte: %02x, d_pend: %d\n",
@@ -2166,6 +2184,15 @@ void
 adb_maybe_virtual_key_update(int a2code, int is_up)
 {
 	int	autopoll;
+
+	/* EmuBuddy: the last key event (key code + key-up bit) in the ADB
+	 * microcontroller's RAM at $40 and $41, for programs that read it with
+	 * a Read Mem command. The PC Transporter's software reads $41 for each
+	 * letter key and drops the key when it holds no key code. (MAME's
+	 * 50741 keeps the key at $40 and $ff at $41, and lowercase letters get
+	 * lost there too.) */
+	adb_memory[0x40] = (a2code & 0x7f) | (is_up ? 0x80 : 0);
+	adb_memory[0x41] = adb_memory[0x40];
 
 	autopoll = 1;
 	if(g_adb_mode & 1) {
