@@ -150,10 +150,289 @@ ram_w(word32 addr, unsigned val)
 	}
 }
 
+/* The card's timer: an NEC uPD71054 (an 8254) at $CF28-$CF2B, counters 0-2
+ * and the control word, clocked at 1.193182 MHz like a PC's. The Apple side
+ * passes the PC's ports $40-$43 to it. Counter 0's output is the PC's
+ * heartbeat: each rising edge sets $CF32 bit 5 (with $CF30 bit 7) and raises
+ * the card's IRQ; the 6502 driver ($215B) then writes $20 to $CF32 and gives
+ * the V30 IRQ 0 (INT 8). Worked out from the 2.0 driver, MAME doesn't have it. */
+typedef struct {
+	int	mode, rw, running, null_count;
+	unsigned n;			/* the count loaded, 0 = 65536 */
+	dword64	start;			/* tick it was loaded at */
+	unsigned pending_n;		/* modes 2/3: a new count for the next period */
+	dword64	pending_at;		/* ... from this tick (0 = none) */
+	int	wphase, rphase;		/* LSB/MSB order of rw = 3 */
+	unsigned wlsb;
+	int	latched, status_latched;
+	unsigned latch;
+	byte	status;
+	dword64	checked;		/* counter 0: edges counted up to here */
+} Pct_pit;
+
+static Pct_pit	g_pit[3];
+static byte	g_pct_timer;		/* $20: counter 0 has ticked */
+
+static void	update_irq(void);
+
+static dword64
+pit_ticks(dword64 dfcyc)
+{
+	/* 1.0227 MHz cycles (<< 16) to 1.193182 MHz ticks: 14/12 */
+	return (dfcyc / 6 * 7) >> 16;
+}
+
+static unsigned
+pit_n(const Pct_pit *c)
+{
+	return c->n ? c->n : 65536;
+}
+
+/* modes 2/3: a count written while running starts at the next period */
+static void
+pit_apply_pending(Pct_pit *c, dword64 t)
+{
+	if(c->pending_at && t >= c->pending_at) {
+		c->start = c->pending_at;
+		c->n = c->pending_n;
+		c->pending_at = 0;
+	}
+}
+
+/* rising edges of the output in (from, to], for the heartbeat */
+static dword64
+pit_edges(Pct_pit *c, dword64 from, dword64 to)
+{
+	dword64	e0, e1, N, total = 0;
+
+	if(!c->running || to <= from) {
+		return 0;
+	}
+	if(c->pending_at && to > c->pending_at && from < c->pending_at) {
+		total = pit_edges(c, from, c->pending_at);
+		from = c->pending_at;
+		pit_apply_pending(c, from);
+		/* the edge at the period's end is counted above */
+	}
+	pit_apply_pending(c, from);
+	if(from < c->start) {
+		from = c->start;
+	}
+	e0 = from - c->start;
+	e1 = to - c->start;
+	N = pit_n(c);
+	switch(c->mode) {
+	case 2: case 3:
+		return total + e1 / N - e0 / N;
+	case 0:
+		return total + (e0 < N && e1 >= N);
+	case 4:
+		return total + (e0 < N + 1 && e1 >= N + 1);
+	}
+	return total;
+}
+
+static unsigned
+pit_count(Pct_pit *c, dword64 t, int *out)
+{
+	dword64	e, N, pos, half;
+
+	pit_apply_pending(c, t);
+	N = pit_n(c);
+	*out = 1;
+	if(!c->running) {
+		*out = (c->mode != 0);
+		return c->n;
+	}
+	e = t - c->start;
+	switch(c->mode) {
+	case 0:
+		*out = (e >= N);
+		return (unsigned)((N - e % 65536) & 0xffff);
+	case 4:
+		*out = (e != N);
+		return (unsigned)((N - e % 65536) & 0xffff);
+	case 2:
+		pos = e % N;
+		*out = (pos != N - 1);
+		return (unsigned)((N - pos) & 0xffff);
+	case 3:
+		pos = e % N;
+		half = (N + 1) / 2;
+		*out = (pos < half);
+		return (unsigned)((N - 2 * (pos % half)) & 0xffff);
+	}
+	return c->n;
+}
+
+static void
+pit_load(Pct_pit *c, unsigned n, dword64 t)
+{
+	dword64	N;
+
+	c->null_count = 0;
+	if(c->mode == 1 || c->mode == 5) {
+		/* these start on a gate edge, which counters 0 and 1 never get */
+		c->n = n;
+		c->running = 0;
+		return;
+	}
+	if(c->running && (c->mode == 2 || c->mode == 3)) {
+		N = pit_n(c);
+		pit_apply_pending(c, t);
+		c->pending_n = n;
+		c->pending_at = c->start + ((t - c->start) / N + 1) * N;
+		return;
+	}
+	c->n = n;
+	c->start = t;
+	c->running = 1;
+	c->pending_at = 0;
+}
+
+static void
+pit_write(int reg, unsigned val, dword64 dfcyc)
+{
+	dword64	t = pit_ticks(dfcyc);
+	Pct_pit	*c;
+	int	i, out;
+
+	if(reg == 3) {
+		i = val >> 6;
+		if(i == 3) {		/* read-back: bits 1-3 pick the counters */
+			for(i = 0; i < 3; i++) {
+				if(!(val & (2 << i))) {
+					continue;
+				}
+				c = &g_pit[i];
+				if(!(val & 0x20) && !c->latched) {
+					c->latch = pit_count(c, t, &out);
+					c->latched = 1;
+				}
+				if(!(val & 0x10) && !c->status_latched) {
+					pit_count(c, t, &out);
+					c->status = (out << 7) | (c->null_count << 6) |
+						(c->rw << 4) | (c->mode << 1);
+					c->status_latched = 1;
+				}
+			}
+			return;
+		}
+		c = &g_pit[i];
+		if(((val >> 4) & 3) == 0) {	/* counter latch */
+			if(!c->latched) {
+				c->latch = pit_count(c, t, &out);
+				c->latched = 1;
+			}
+			return;
+		}
+		if(i == 0) {
+			g_pit[0].checked = t;
+		}
+		c->rw = (val >> 4) & 3;
+		c->mode = (val >> 1) & 7;
+		if(c->mode > 5) {
+			c->mode -= 4;
+		}
+		c->running = 0;
+		c->pending_at = 0;
+		c->null_count = 1;
+		c->wphase = c->rphase = 0;
+		c->latched = c->status_latched = 0;
+		return;
+	}
+	c = &g_pit[reg];
+	if(reg == 0) {
+		/* the edges so far belong to the old count */
+		if(pit_edges(c, c->checked, t)) {
+			g_pct_timer = 0x20;
+			update_irq();
+		}
+		c->checked = t;
+	}
+	switch(c->rw) {
+	case 1:
+		pit_load(c, val, t);
+		break;
+	case 2:
+		pit_load(c, val << 8, t);
+		break;
+	case 3:
+		if(!c->wphase) {
+			c->wlsb = val;
+			c->wphase = 1;
+			if(c->mode == 0) {	/* the LSB stops it */
+				c->running = 0;
+			}
+		} else {
+			c->wphase = 0;
+			pit_load(c, c->wlsb | (val << 8), t);
+		}
+		break;
+	}
+}
+
+static unsigned
+pit_read(int reg, dword64 dfcyc)
+{
+	Pct_pit	*c;
+	unsigned v;
+	int	out;
+
+	if(reg == 3) {
+		return 0xff;
+	}
+	c = &g_pit[reg];
+	if(c->status_latched) {
+		c->status_latched = 0;
+		return c->status;
+	}
+	v = c->latched ? c->latch : pit_count(c, pit_ticks(dfcyc), &out);
+	switch(c->rw) {
+	case 1:
+		c->latched = 0;
+		return v & 0xff;
+	case 2:
+		c->latched = 0;
+		return v >> 8;
+	}
+	if(!c->rphase) {
+		c->rphase = 1;
+		return v & 0xff;
+	}
+	c->rphase = 0;
+	c->latched = 0;
+	return v >> 8;
+}
+
+/* once per scan line: did counter 0 tick? */
+static void
+pit_check(dword64 dfcyc)
+{
+	dword64	t = pit_ticks(dfcyc);
+
+	if(pit_edges(&g_pit[0], g_pit[0].checked, t) && !g_pct_timer) {
+		if(pct_log()) {
+			printf("pctransporter: timer tick (IRQ %s)\n",
+				g_pct_irq_enable ? "on" : "off");
+		}
+		g_pct_timer = 0x20;
+		update_irq();
+	}
+	g_pit[0].checked = t;
+}
+
+static void
+pit_reset(void)
+{
+	memset(g_pit, 0, sizeof(g_pit));
+	g_pct_timer = 0;
+}
+
 static void
 update_irq(void)
 {
-	if(g_pct_data_pending && g_pct_irq_enable) {
+	if((g_pct_data_pending || g_pct_timer) && g_pct_irq_enable) {
 		add_irq(IRQ_PENDING_PCT);
 	} else {
 		remove_irq(IRQ_PENDING_PCT);
@@ -863,6 +1142,7 @@ pctransporter_event(dword64 dfcyc)
 	}
 	pct_test_insert();
 	pct_catch_up(dfcyc);
+	pit_check(dfcyc);
 	add_event_pct(dfcyc + PCT_LINE_DFCYC);
 	g_pct_event = 1;
 }
@@ -935,12 +1215,16 @@ pct_exp_read2(int off, unsigned long long dfcyc)
 		/* modifier keys, idle: control and shift up (active low),
 		 * no Apple keys, caps lock up */
 		return 0x83;
-	case 0x730:
-		return (g_pct_regs[off & 0x3ff] & 0x7f) | g_pct_data_pending;
+	case 0x730:			/* bit 7: an access waits or the timer ticked */
+		return (g_pct_regs[off & 0x3ff] & 0x7f) | g_pct_data_pending |
+						(g_pct_timer ? 0x80 : 0);
 	case 0x731:			/* V30 RESET/HALT in bits 4 and 5 */
 		return g_pct_cpu_status | (g_pct_regs[0x331] & 0xcf);
-	case 0x732:			/* the I/O handshake */
-		return (g_pct_regs[off & 0x3ff] & 0x7f) | g_pct_data_pending;
+	case 0x732:			/* the I/O handshake; bit 5 the timer */
+		return (g_pct_regs[off & 0x3ff] & 0x5f) | g_pct_data_pending |
+								g_pct_timer;
+	case 0x728: case 0x729: case 0x72a: case 0x72b:
+		return pit_read(off & 3, dfcyc);
 	case 0x720: case 0x721: case 0x722: case 0x723:
 	case 0x724: case 0x725: case 0x726: case 0x727:
 		/* the TransDrive floppy controller */
@@ -1001,6 +1285,9 @@ pct_exp_write(int off, unsigned val, unsigned long long dfcyc)
 	case 0x720: case 0x721: case 0x722: case 0x723:
 	case 0x724: case 0x725: case 0x726: case 0x727:
 		transdrive_write(off & 7, val, dfcyc);
+		break;
+	case 0x728: case 0x729: case 0x72a: case 0x72b:
+		pit_write(off & 3, val, dfcyc);
 		break;
 	case 0x72c: case 0x72d: case 0x72e: case 0x72f:
 		/* the CGA's 6845 select/data, mode and color: the PC's ports
@@ -1067,6 +1354,10 @@ pct_exp_write(int off, unsigned val, unsigned long long dfcyc)
 		break;
 	case 0x732:			/* the 6502 has done the transfer */
 		g_pct_xfer_complete = val & 0x80;
+		if(val & 0x20) {	/* the timer's tick is taken */
+			g_pct_timer = 0;
+			update_irq();
+		}
 		if(val & 0x80) {
 			/* the 6502 has done the transfer: the V30 goes on */
 			g_pct_data_pending = 0;
@@ -1120,6 +1411,7 @@ pct_reset(void)
 	g_pct_xfer_complete = 0;
 	g_pct_control = 0;
 	g_pct_irq_enable = 0;
+	g_pct_timer = 0;
 	remove_irq(IRQ_PENDING_PCT);
 	transdrive_reset(g_cur_dfcyc);
 }
@@ -1182,6 +1474,7 @@ pctransporter_attach(int slot)
 	g_pct_offset = g_pct_cc00_offset = g_pct_ce00_offset = 0;
 	g_pct_cpu_status = 0;
 	g_pct_dumped = 0;
+	pit_reset();
 	g_pct_slot = slot;
 	slot_card_set(slot, &g_pct_card);	/* calls pct_reset() */
 	transdrive_insert(0, g_pct_flop1);

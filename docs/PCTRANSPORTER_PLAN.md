@@ -340,6 +340,22 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
   - a picture of the PC's screen in the manual (added afterwards: `img/pctransporter.png`, FreeDOS listing a floppy);
   - a TransDrive 2 field in the Launcher (the Drives window and `-pcflop2` have it).
 
+### The timer (2026-11-29)
+
+- **The problem:** CGA games were tried. Flight Simulator 3 showed the outside view but a black instrument panel and then stood still; Planet X3 stopped halfway through drawing its title. MAME did exactly the same (FS3's picture 0 pixels different). The BIOS tick count at `0040:006C` stayed 0: the PC never got a timer interrupt, and DOS's clock stood still.
+- **What the card has:** MAME's notes name a uPD71054 (an 8254), but MAME doesn't connect it ("$CF28: unknown device"). The 2.0 driver shows how it works:
+  - The driver passes the PC's ports `$40-$43` to `$CF28-$CF2B` (counters 0-2, control word; the BIOS writes `$36` and a count of 0, as on a PC).
+  - Its interrupt handler (`$215B`, in ProDOS's interrupt table at `$BF80`) needs `$CF30` bit 7, then tests `$CF32`: bit 7 a PC port access, bit 6 a PC keyboard code in `$CF33`, **bit 5 the timer**. For bit 5 it writes `$20` to `$CF32` and calls its software 8259 (`$49E3`, A = 0), which leaves vector 08 at `$BFFFE` and raises the V30's INT.
+- **In EmuBuddy:** an 8254 at `$CF28-$CF2B`, 1.193182 MHz (14/12 of the IIgs's 1 MHz cycle), modes 0-5 (1 and 5 wait for a gate edge that counters 0 and 1 never get), latch and read-back commands, a new count in modes 2/3 from the next period. Each rising edge of counter 0's output sets `$CF32` bit 5 and `$CF30` bit 7 and raises the card's IRQ (if `$CF31` bit 7 enabled it); a write with bit 5 to `$CF32` clears it. Checked once per scan line. Counter 2 makes no sound (the PC speaker isn't emulated).
+- **Results:**
+  - FreeDOS: `TIME /T` 30 seconds apart shows 30.0 seconds; every tick is taken (425 ticks, 425 acknowledgements).
+  - **Flight Simulator 3** (CGA, from a 720K disk in TransDrive 2): the instrument panel is drawn and its clock runs in step with the IIgs (25 s per 1500 frames), also at 2.8 MHz.
+  - **Planet X3** (`PX3_CGA`, CGA 320×200): the title picture and the game run.
+  - Unchanged: `TXT80.COM` and `GFX.COM` pictures (0 pixels different from before, which matched MAME), floppy reads, typing.
+  - **SimCity** (the 1996 SimCity Classic) still stops at once with "run-time error R6000 – stack overflow", as in MAME. Not looked into.
+- **Not checked:** MAME has no timer, so these results have nothing to compare with; the real card was not available. Whether the real card stops ticks while the V30 is halted is unknown (the driver writes mode 1 to counter 0 then, which stops it here too).
+- **Seen on the way:** a PC disk in TransDrive 2 at EmuBuddy's start reads as "General failure" on A:; inserted after the start it works. MAME hangs at "LOADING FROM DISK" with a non-bootable disk there instead. Not looked into.
+
 ## 4. Risks and open points
 
 - **Size.** The V30 core port and the card logic are the largest new piece since SCSI. Phases 1–4 are the useful part; phase 5 can wait.
@@ -349,7 +365,7 @@ EmuBuddy would run MS-DOS and PC programs (CGA games, Windows 3.0) on the IIgs, 
   - the shadowing of `$C800` with INTC8ROM;
   - `$C025` for the modifiers.
 - **Software.** EmuBuddy neither ships nor downloads the system disks or MS-DOS; the user supplies them. The manual says where they are found.
-- **Not in MAME either:** the FPU socket (8087) and the parts of `$CF28–$CF37` that nobody understands yet.
+- **Not in MAME either:** the FPU socket (8087) and the parts of `$CF2C–$CF37` that nobody understands yet (the timer at `$CF28–$CF2B` is worked out, see "The timer").
 
 ## 5. Sources
 
