@@ -1608,7 +1608,8 @@ extern int	g_helper_ask, g_bridge_off, g_ui_pause;
 #define HELPER_NAME	"EMUBUDDYHELPER"
 #define HELPER_DIR	"SYSTEM/SYSTEM.SETUP"
 
-/* Is the helper in that image? -1: not a disk this can handle, 0: no, 1: yes */
+/* Is the helper in that image? -1: not a disk this can handle, 0: no, 1: yes,
+ * 2: yes, but an older one than EmuBuddy's (it is then replaced) */
 static int
 helper_present(const char *path, unsigned *dirkey)
 {
@@ -1621,13 +1622,18 @@ helper_present(const char *path, unsigned *dirkey)
 	}
 	*dirkey = pimg_find_dir(&img, HELPER_DIR);
 	r = !*dirkey ? -1 : pimg_has_entry(&img, *dirkey, HELPER_NAME);
+	if(r == 1 && !pimg_file_equals(&img, *dirkey, HELPER_NAME, helper_bin,
+							sizeof(helper_bin))) {
+		r = 2;
+	}
 	pimg_close(&img);
 	return r;
 }
 
-/* Write the helper into the image; the caller has ejected the disk. */
+/* Write the helper into the image, in place of an older one if replace is
+ * set; the caller has ejected the disk. */
 static int
-helper_write(const char *path, const char **err)
+helper_write(const char *path, int replace, const char **err)
 {
 	PImg		img;
 	unsigned	dir;
@@ -1640,6 +1646,10 @@ helper_write(const char *path, const char **err)
 	if(!dir) {
 		pimg_close(&img);
 		*err = "No SYSTEM/SYSTEM.SETUP folder";
+		return -1;
+	}
+	if(replace && pimg_delete_file(&img, dir, HELPER_NAME, err) != 0) {
+		pimg_close(&img);
 		return -1;
 	}
 	r = pimg_add_file(&img, dir, HELPER_NAME, 0xB6, 0, helper_bin,
@@ -1660,7 +1670,7 @@ ui_helper_offer(void)
 	SDL_MessageBoxButtonData btn[3];
 	SDL_MessageBoxData box;
 
-	if(!g_helper_ask || !g_slot7_scsi || getenv("EMUBUDDY_NOHELPER")) {
+	if(!g_slot7_scsi || getenv("EMUBUDDY_NOHELPER")) {
 		return;
 	}
 	dsk = iwm_get_dsk_from_slot_drive(7, 0);
@@ -1669,7 +1679,22 @@ ui_helper_offer(void)
 	}
 	snprintf(path, sizeof(path), "%s", dsk->name_ptr);
 	have = helper_present(path, &dir);
-	if(have != 0) {				/* installed, or not suitable */
+	if(have == 2) {
+		/* an older helper: replace it without asking (the helpers before
+		 * 1.4.0 kept memory that ProDOS 8 needs, so no ProDOS 8 program
+		 * started under GS/OS) */
+		iwm_eject_disk_by_num(7, 0);
+		if(helper_write(path, 1, &err) == 0) {
+			ui_message("EmuBuddy helper updated - restarting the IIgs");
+		} else {
+			ui_message("Could not update the helper: %s", err);
+		}
+		ui_insert_auto(path);
+		load_roms_init_memory();
+		do_reset();
+		return;
+	}
+	if(have != 0 || !g_helper_ask) {	/* installed, not suitable, or never */
 		return;
 	}
 	g_ui_pause = 1;
@@ -1704,7 +1729,7 @@ ui_helper_offer(void)
 	}
 	if(pick == 1) {
 		iwm_eject_disk_by_num(7, 0);
-		if(helper_write(path, &err) == 0) {
+		if(helper_write(path, 0, &err) == 0) {
 			ui_message("Helper installed - restarting the IIgs");
 		} else {
 			ui_message("Could not install the helper: %s", err);

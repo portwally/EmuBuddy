@@ -59,10 +59,40 @@ Deferred    phb
             pha
             phx
             phy
-            lda   DPAddr
+* a bank 0 direct page for this run only: a block kept in bank 0 for good
+* stops GS/OS from switching to ProDOS 8 (it reports $0201)
+            pha
+            pha
+            pea   $0000
+            pea   $0100
+            lda   InitID
+            pha
+            pea   $C005            ; locked, fixed, bank 0, page aligned
+            pea   $0000
+            pea   $0000
+            ldx   #$0902           ; NewHandle
+            jsl   $E10000
+            pla
+            sta   HLo
+            pla
+            sta   HHi
+            bcs   :nodp
+            lda   HLo
+            sta   DPHand
+            lda   HHi
+            sta   DPHand+2
+            jsr   Deref
+            lda   HLo
             tcd                    ; the engine's direct page (bank 0)
             jsr   ProcessInbox
             rep   #$30
+            lda   DPHand+2
+            pha
+            lda   DPHand
+            pha
+            ldx   #$1002           ; DisposeHandle
+            jsl   $E10000
+:nodp       rep   #$30
             stz   Pending
             ply
             plx
@@ -83,34 +113,15 @@ Start       phb
             pha
             phx
             phy
-* a bank 0 direct page of 256 bytes for the engine
-            pha
-            pha
-            pea   $0000
-            pea   $0100
-            lda   InitID
-            pha
-            pea   $C005            ; locked, fixed, bank 0, page aligned
-            pea   $0000
-            pea   $0000
-            ldx   #$0902           ; NewHandle
-            jsl   $E10000
-            pla
-            sta   HLo
-            pla
-            sta   HHi
-            bcs   :fail
-            jsr   Deref
-            lda   HLo
-            sta   DPAddr
-* the 16 KB copy buffer (not crossing a bank)
+* the 16 KB copy buffer (not crossing a bank, and not in banks $00/$01/$E0/
+* $E1: ProDOS 8 needs those when GS/OS switches to it)
             pha
             pha
             pea   $0000
             pea   $4000
             lda   InitID
             pha
-            pea   $C010
+            pea   $C018            ; locked, fixed, no bank cross, no special memory
             pea   $0000
             pea   $0000
             ldx   #$0902           ; NewHandle
@@ -183,7 +194,7 @@ Deref       lda   HHi
 InitID      dw    0
 HLo         dw    0
 HHi         dw    0
-DPAddr      dw    0
+DPHand      adrl  0
 TaskPtr     adrl  0
 SchPtr      adrl  0
 Pending     dw    0

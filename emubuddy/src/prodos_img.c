@@ -577,9 +577,84 @@ pimg_add_file(PImg *img, unsigned dir_key, const char *name, int ftype,
 		blkno = blk[2] | (blk[3] << 8);
 	}
 	if(slot < 0) {
-		free(bm.map);
-		*err = "The folder is full";
-		return -1;
+		/* every block of the folder is full: add a block to it, as ProDOS
+		 * does (linked after the last one; the folder's entry in its parent
+		 * grows by a block) */
+		unsigned	last = dir_key, nb, nxt, pkey, pent, plen;
+		uint8_t		hdr[512];
+
+		guard = 0;
+		while(guard++ < 2000) {
+			if(read_block(img, last, blk) != 0) {
+				free(bm.map);
+				*err = "Can't read the folder";
+				return -1;
+			}
+			nxt = blk[2] | (blk[3] << 8);
+			if(!nxt) {
+				break;
+			}
+			last = nxt;
+		}
+		nb = bm_alloc(&bm);
+		if(!nb) {
+			free(bm.map);
+			*err = "The disk is full";
+			return -1;
+		}
+		blk[2] = (uint8_t)(nb & 0xff);		/* last block -> new block */
+		blk[3] = (uint8_t)(nb >> 8);
+		if(write_block(img, last, blk) != 0) {
+			free(bm.map);
+			*err = "Write error";
+			return -1;
+		}
+		memset(blk, 0, sizeof(blk));
+		blk[0] = (uint8_t)(last & 0xff);	/* new block <- last block */
+		blk[1] = (uint8_t)(last >> 8);
+		if(write_block(img, nb, blk) != 0) {
+			free(bm.map);
+			*err = "Write error";
+			return -1;
+		}
+		/* the folder's entry in its parent: one block more */
+		if(dir_key != 2) {
+			if(read_block(img, dir_key, hdr) != 0) {
+				free(bm.map);
+				*err = "Can't read the folder";
+				return -1;
+			}
+			pkey = hdr[0x27] | (hdr[0x28] << 8);
+			pent = hdr[0x29];
+			plen = hdr[0x2a] ? hdr[0x2a] : 39;
+			guard = 0;
+			while(pkey && pent > 13 && guard++ < 2000) {	/* not expected */
+				pent -= 13;
+				if(read_block(img, pkey, blk) != 0) {
+					break;
+				}
+				pkey = blk[2] | (blk[3] << 8);
+			}
+			if(pkey && pent >= 1 && read_block(img, pkey, blk) == 0) {
+				uint8_t		*pe = blk + 4 + (pent - 1) * plen;
+				unsigned	used = (pe[0x13] | (pe[0x14] << 8)) + 1;
+				unsigned	eof = (pe[0x15] | (pe[0x16] << 8) |
+						(pe[0x17] << 16)) + 512;
+
+				pe[0x13] = (uint8_t)(used & 0xff);
+				pe[0x14] = (uint8_t)(used >> 8);
+				pe[0x15] = (uint8_t)(eof & 0xff);
+				pe[0x16] = (uint8_t)((eof >> 8) & 0xff);
+				pe[0x17] = (uint8_t)((eof >> 16) & 0xff);
+				if(write_block(img, pkey, blk) != 0) {
+					free(bm.map);
+					*err = "Write error";
+					return -1;
+				}
+			}
+		}
+		slot = 0;
+		slot_blk = nb;
 	}
 	/* blocks: seedling = 1 data block; sapling = index + data blocks */
 	storage = ndata <= 1 ? 1 : 2;
@@ -683,4 +758,168 @@ pimg_add_file(PImg *img, unsigned dir_key, const char *name, int ftype,
 	}
 	fflush(img->f);
 	return 0;
+}
+
+/* Frees the blocks of one fork (seedling 1, sapling 2, tree 3). */
+static int
+free_fork(PImg *img, Bitmap *bm, int st, unsigned key)
+{
+	uint8_t		ix[512], mx[512];
+	unsigned	i, j, b, ib;
+
+	if(key == 0 || key >= bm->total) {
+		return 0;
+	}
+	if(st == 1) {
+		bm_set(bm, key, 1);
+		return 0;
+	}
+	if(st == 2) {
+		if(read_block(img, key, ix) != 0) {
+			return -1;
+		}
+		for(i = 0; i < 256; i++) {
+			b = ix[i] | (ix[256 + i] << 8);
+			if(b && b < bm->total) {
+				bm_set(bm, b, 1);
+			}
+		}
+		bm_set(bm, key, 1);
+		return 0;
+	}
+	if(st == 3) {
+		if(read_block(img, key, mx) != 0) {
+			return -1;
+		}
+		for(j = 0; j < 128; j++) {
+			ib = mx[j] | (mx[256 + j] << 8);
+			if(ib && ib < bm->total) {
+				if(free_fork(img, bm, 2, ib) != 0) {
+					return -1;
+				}
+			}
+		}
+		bm_set(bm, key, 1);
+		return 0;
+	}
+	return -1;
+}
+
+int
+pimg_delete_file(PImg *img, unsigned dir_key, const char *name, const char **err)
+{
+	Bitmap		bm;
+	uint8_t		blk[512], ext[512];
+	unsigned	blkno = dir_key, guard = 0, i, count, key;
+	int		st, len, done = 0;
+	char		ename[16];
+
+	if(dir_key == 0) {
+		*err = "No folder";
+		return -1;
+	}
+	if(bitmap_load(img, &bm) != 0) {
+		*err = "Can't read the volume bitmap";
+		return -1;
+	}
+	while(blkno && guard++ < 2000 && !done) {
+		if(read_block(img, blkno, blk) != 0) {
+			break;
+		}
+		for(i = (blkno == dir_key) ? 1 : 0; i < 13; i++) {
+			uint8_t *e = blk + 4 + i * 39;
+
+			st = e[0] >> 4;
+			len = e[0] & 15;
+			if(st == 0 || st >= 0xD) {
+				continue;	/* free, folder or header */
+			}
+			memcpy(ename, e + 1, (size_t)len);
+			ename[len] = 0;
+			if(!name_eq(ename, name)) {
+				continue;
+			}
+			key = e[0x11] | (e[0x12] << 8);
+			if(st == 5) {		/* forked: both forks, then the key block */
+				if(read_block(img, key, ext) != 0 ||
+					free_fork(img, &bm, ext[0] & 15, ext[1] | (ext[2] << 8)) != 0 ||
+					free_fork(img, &bm, ext[256] & 15, ext[257] | (ext[258] << 8)) != 0) {
+					free(bm.map);
+					*err = "Can't read the file";
+					return -1;
+				}
+				bm_set(&bm, key, 1);
+			} else if(free_fork(img, &bm, st, key) != 0) {
+				free(bm.map);
+				*err = "Can't read the file";
+				return -1;
+			}
+			e[0] = 0;		/* the entry is free */
+			if(write_block(img, blkno, blk) != 0) {
+				free(bm.map);
+				*err = "Write error";
+				return -1;
+			}
+			done = 1;
+			break;
+		}
+		if(!done) {
+			blkno = blk[2] | (blk[3] << 8);
+		}
+	}
+	if(!done) {
+		free(bm.map);
+		*err = "No such file";
+		return -1;
+	}
+	for(i = 0; i < bm.nblk; i++) {
+		if(write_block(img, bm.first + i, bm.map + i * 512) != 0) {
+			free(bm.map);
+			*err = "Write error";
+			return -1;
+		}
+	}
+	free(bm.map);
+	if(read_block(img, dir_key, blk) != 0) {
+		*err = "Can't read the folder";
+		return -1;
+	}
+	count = blk[0x25] | (blk[0x26] << 8);
+	if(count) {
+		count--;
+	}
+	blk[0x25] = (uint8_t)(count & 0xff);
+	blk[0x26] = (uint8_t)(count >> 8);
+	if(write_block(img, dir_key, blk) != 0) {
+		*err = "Write error";
+		return -1;
+	}
+	fflush(img->f);
+	return 0;
+}
+
+int
+pimg_file_equals(PImg *img, unsigned dir_key, const char *name,
+					const uint8_t *data, unsigned len)
+{
+	PEntry		*list = malloc(sizeof(PEntry) * 512);
+	uint8_t		*d = NULL;
+	unsigned	dlen = 0;
+	int		n, i, same = 0;
+
+	if(!list) {
+		return 0;
+	}
+	n = pimg_list(img, dir_key, list, 512);
+	for(i = 0; i < n; i++) {
+		if(name_eq(list[i].name, name)) {
+			if(pimg_read_file(img, &list[i], &d, &dlen, NULL, NULL) == 0) {
+				same = dlen == len && memcmp(d, data, len) == 0;
+			}
+			free(d);
+			break;
+		}
+	}
+	free(list);
+	return same;
 }

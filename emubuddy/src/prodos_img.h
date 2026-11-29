@@ -55,5 +55,12 @@ int	pimg_add_file(PImg *img, unsigned dir_key, const char *name, int ftype,
 		unsigned aux, const uint8_t *data, unsigned len, const char **err);
 /* 1 if the folder has an entry with that name. */
 int	pimg_has_entry(PImg *img, unsigned dir_key, const char *name);
+/* Deletes a file from the folder: its blocks become free. Returns 0, or -1
+ * with the reason in *err. */
+int	pimg_delete_file(PImg *img, unsigned dir_key, const char *name,
+							const char **err);
+/* 1 if the folder's file of that name holds exactly these bytes. */
+int	pimg_file_equals(PImg *img, unsigned dir_key, const char *name,
+					const uint8_t *data, unsigned len);
 
 #endif
