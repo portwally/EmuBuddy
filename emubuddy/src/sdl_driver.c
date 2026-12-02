@@ -2274,40 +2274,92 @@ void	rec_stop(void);
 void	rec_frame(const unsigned char *rgba);
 void	rec_get_size(int *w, int *h);
 
+/* what sdl_render_secondsight() last drew, for the video recorder */
+static word32		*g_ss_last_pix = NULL, g_ss_last_border;
+static int		g_ss_last_w, g_ss_last_h, g_ss_last_on;
+
+/* Copies an ARGB8888 picture (sw x sh, stride words per line) into the
+ * RGBA byte frame out (ow x oh) at dx,dy size dw x dh, nearest neighbour. */
+static void
+sdl_rec_blit(unsigned char *out, int ow, const word32 *src, int sw, int sh,
+			int stride, int dx, int dy, int dw, int dh)
+{
+	int	x, y;
+
+	for(y = 0; y < dh; y++) {
+		const word32	*row = src + (size_t)((long)y * sh / dh) * stride;
+		unsigned char	*d = out + ((size_t)(dy + y) * ow + dx) * 4;
+
+		for(x = 0; x < dw; x++) {
+			word32 c = row[(long)x * sw / dw];
+
+			d[0] = (c >> 16) & 0xff;
+			d[1] = (c >> 8) & 0xff;
+			d[2] = c & 0xff;
+			d[3] = 0xff;
+			d += 4;
+		}
+	}
+}
+
+/* One video frame, made on the CPU from the emulator's own picture at its
+ * native size. Reading the window back from the GPU (SDL_RenderReadPixels)
+ * stalled every frame and made recording stutter, worst on Retina screens.
+ * The CRT and blur effects are not in the video. */
 static void
 sdl_record_frame(Window_info *win)
 {
 	static unsigned char	*buf;
 	static size_t		cap;
-	SDL_Surface		*conv = sdl_grab_picture(win, 0), *sc = NULL;
-	int			rw, rh, y;
-	size_t			rowbytes;
+	Uint64			t0 = SDL_GetTicksNS(), t1, t2;
+	int			rw, rh;
 
-	if(!conv) {
+	rec_get_size(&rw, &rh);
+	if(rw <= 0 || rh <= 0) {
 		return;
 	}
-	rec_get_size(&rw, &rh);
-	if(conv->w != rw || conv->h != rh) {	/* window was resized meanwhile */
-		sc = SDL_ScaleSurface(conv, rw, rh, SDL_SCALEMODE_NEAREST);
-		SDL_DestroySurface(conv);
-		conv = sc;
-		if(!conv) {
+	if(cap < (size_t)rw * rh * 4) {
+		cap = (size_t)rw * rh * 4;
+		free(buf);
+		buf = malloc(cap);
+		if(!buf) {
+			cap = 0;
 			return;
 		}
 	}
-	rowbytes = (size_t)rw * 4;
-	if(cap < rowbytes * (size_t)rh) {
-		cap = rowbytes * (size_t)rh;
-		buf = realloc(buf, cap);
-	}
-	if(buf) {
-		for(y = 0; y < rh; y++) {
-			memcpy(buf + (size_t)y * rowbytes, (unsigned char *)conv->pixels +
-						(size_t)y * conv->pitch, rowbytes);
+	if(g_ss_last_on && g_ss_last_pix) {
+		/* PC Transporter / Second Sight: 4:3 over the border colour */
+		word32	b = g_ss_last_border;
+		int	fw, fh, i;
+
+		for(i = 0; i < rw * rh; i++) {
+			buf[i * 4 + 0] = (b >> 16) & 0xff;
+			buf[i * 4 + 1] = (b >> 8) & 0xff;
+			buf[i * 4 + 2] = b & 0xff;
+			buf[i * 4 + 3] = 0xff;
 		}
-		rec_frame(buf);
+		fh = rh;
+		fw = rh * 4 / 3;
+		if(fw > rw) {
+			fw = rw;
+			fh = rw * 3 / 4;
+		}
+		sdl_rec_blit(buf, rw, g_ss_last_pix, g_ss_last_w, g_ss_last_h,
+			g_ss_last_w, (rw - fw) / 2, (rh - fh) / 2, fw, fh);
+	} else {
+		if(!win->data) {
+			return;
+		}
+		sdl_rec_blit(buf, rw, win->data, win->width_req, win->main_height,
+			win->pixels_per_line, 0, 0, rw, rh);
 	}
-	SDL_DestroySurface(conv);
+	t1 = SDL_GetTicksNS();
+	rec_frame(buf);
+	t2 = SDL_GetTicksNS();
+	if(getenv("EMUBUDDY_RECLOG")) {
+		printf("rec: %dx%d make %.1f ms, write %.1f ms\n", rw, rh,
+				(t1 - t0) / 1e6, (t2 - t1) / 1e6);
+	}
 }
 
 /* Linear blur, horizontal (g_hblur) and/or vertical (g_vblur). Each is 0-100 and
@@ -2375,10 +2427,16 @@ sdl_render_secondsight(Window_info *win, int w, int h)
 	int		pw, ph, changed;
 	float		fw, fh;
 
+	g_ss_last_on = 0;
 	if(!pctransporter_picture(&pix, &pw, &ph, &border, &changed) &&
 		!secondsight_picture(&pix, &pw, &ph, &border, &changed)) {
 		return 0;
 	}
+	g_ss_last_pix = pix;
+	g_ss_last_w = pw;
+	g_ss_last_h = ph;
+	g_ss_last_border = border;
+	g_ss_last_on = 1;
 	if(!g_ss_tex || pw != g_ss_tex_w || ph != g_ss_tex_h) {
 		if(g_ss_tex) {
 			SDL_DestroyTexture(g_ss_tex);
@@ -2648,12 +2706,8 @@ sdl_update_display(Window_info *win)
 		if(rec_active()) {
 			rec_stop();
 		} else {
-			SDL_Surface *probe = sdl_grab_picture(win, 0);
-
-			if(probe) {
-				rec_start(probe->w, probe->h);
-				SDL_DestroySurface(probe);
-			}
+			/* the emulator's own size (sdl_record_frame) */
+			rec_start(win->width_req, win->main_height);
 		}
 	}
 	if(rec_active() && !g_ui_pause) {

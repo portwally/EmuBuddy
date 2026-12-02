@@ -15,6 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <poll.h>
+#endif
 
 extern int	g_preferred_rate;
 
@@ -212,6 +215,27 @@ rec_start(int w, int h)
 	return 0;
 }
 
+/* The pipe is full: wait until FFmpeg has read some of it (at most 1 ms),
+ * rather than sleeping a whole millisecond or more every time. */
+static void
+rec_wait_pipe(void)
+{
+#ifndef _WIN32
+	struct pollfd	pfd;
+	Sint64		fd = SDL_GetNumberProperty(SDL_GetIOProperties(g_in),
+				SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER, -1);
+
+	if(fd >= 0) {
+		pfd.fd = (int)fd;
+		pfd.events = POLLOUT;
+		pfd.revents = 0;
+		poll(&pfd, 1, 1);
+		return;
+	}
+#endif
+	SDL_Delay(1);
+}
+
 /* One frame: tightly packed RGBA, g_w x g_h (the caller scales it). */
 void
 rec_frame(const unsigned char *rgba)
@@ -255,7 +279,7 @@ rec_frame(const unsigned char *rgba)
 			g_active = 0;		/* rec_stop() cleans up */
 			return;
 		} else {
-			SDL_Delay(1);
+			rec_wait_pipe();
 		}
 	}
 	g_nframes++;
