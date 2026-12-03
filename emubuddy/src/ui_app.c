@@ -28,6 +28,8 @@ int		ui_bridge_is_on(void);
 double		rec_seconds(void);
 void		sdl_request_window_screenshot(void);
 void		sdl_request_record_toggle(void);
+void		sdl_request_mouse_capture_toggle(void);
+int		adb_mouse_captured(void);
 int		sdl_scale_fits(int s);
 void		sdl_set_window_scale(int s);
 extern int	g_crt;
@@ -65,7 +67,7 @@ enum {
 	CMD_SPEED_1 = 20, CMD_SPEED_28, CMD_ZIP_8, CMD_ZIP_16, CMD_ZIP_32,
 	CMD_ZIP_64, CMD_ZIP_128, CMD_UNLIMITED,
 	CMD_FULLSCREEN = 30, CMD_CRT, CMD_SCANLINES, CMD_SCREENSHOT, CMD_CORE_STATUS,
-	CMD_PASTE = 45, CMD_COPY_SCREEN, CMD_CONTROLLERS,
+	CMD_PASTE = 45, CMD_COPY_SCREEN, CMD_CONTROLLERS, CMD_CAPTURE_MOUSE,
 	CMD_SIZE_1 = 50, CMD_SIZE_2, CMD_SIZE_3, CMD_SIZE_4,
 	CMD_SHOT_WIN = 55, CMD_RECORD, CMD_DROPDEST, CMD_SHOWSHARE, CMD_BRIDGE, CMD_BRIDGE_OFF, CMD_SKIN_IIGS, CMD_SKIN_SYS, CMD_INSTALL_RECEIVE, CMD_AUTOSHARE,
 	CMD_ABOUT = 40, CMD_PCT_SCREEN = 41,
@@ -101,6 +103,7 @@ static const UiMenuItem machine_items[] = {
 	{ "Slots...", CMD_SLOTS, "F4", 0 },
 	{ "Printer", CMD_PRINTER, NULL, 0 },
 	{ "Controllers...", CMD_CONTROLLERS, NULL, 0 },
+	{ "Capture Mouse", CMD_CAPTURE_MOUSE, "F8", 0 },
 };
 static const UiMenuItem speed_items[] = {
 	{ "1.0 MHz", CMD_SPEED_1, NULL, 0 },
@@ -641,6 +644,7 @@ app_command(int id)
 	case CMD_SLOTS: ui_slots_toggle(); break;
 	case CMD_PRINTER: ui_printer_toggle(); break;
 	case CMD_CONTROLLERS: ui_controllers_toggle(); break;
+	case CMD_CAPTURE_MOUSE: sdl_request_mouse_capture_toggle(); break;
 	case CMD_EJECT_ALL: ui_eject_all(); break;
 	case CMD_SHARE: ui_shared_folder_choose(); break;
 	case CMD_BROWSER: ui_browser_toggle(); break;
@@ -716,6 +720,7 @@ app_item_state(int id)
 	case CMD_SLOTS: return ui_slots_is_open() ? UI_MI_CHECKED : 0;
 	case CMD_PRINTER: return ui_printer_is_open() ? UI_MI_CHECKED : 0;
 	case CMD_CONTROLLERS: return ui_controllers_is_open() ? UI_MI_CHECKED : 0;
+	case CMD_CAPTURE_MOUSE: return adb_mouse_captured() ? UI_MI_CHECKED : 0;
 	case CMD_SPEED_1: return g_limit_speed == 1 ? UI_MI_CHECKED : 0;
 	case CMD_SPEED_28: return g_limit_speed == 2 ? UI_MI_CHECKED : 0;
 	case CMD_ZIP_8: return zip == 8 ? UI_MI_CHECKED : 0;
@@ -837,7 +842,7 @@ app_tick(void)
 	}
 }
 
-/* F2 Drives, F3 Pause, F4 Slots; F7 (terminal debugger) is blocked. */
+/* F2 Drives, F3 Pause, F4 Slots, F8 Capture Mouse; F7 (terminal debugger) is blocked. */
 static int
 app_hotkey(int sc, int mods)
 {
@@ -848,6 +853,7 @@ app_hotkey(int sc, int mods)
 	case SDL_SCANCODE_F2: cmd = CMD_DRIVES; break;
 	case SDL_SCANCODE_F3: cmd = CMD_PAUSE; break;
 	case SDL_SCANCODE_F4: cmd = CMD_SLOTS; break;
+	case SDL_SCANCODE_F8: cmd = CMD_CAPTURE_MOUSE; break;
 	case SDL_SCANCODE_F5:			/* Ctrl-F5: the PC's screen */
 		if(mods < 0 || !(mods & SDL_KMOD_CTRL)) {
 			return 0;

@@ -109,6 +109,14 @@ static int g_mouse_over_window = 0;	/* cursor is inside our window (ENTER/LEAVE)
 static int g_cursor_hidden = 0;		/* current SDL cursor state we last set */
 static int g_scanline_saved = 50;	/* intensity to restore when toggled back on */
 extern int g_ui_pause;
+static int	g_cap_toggle_req = 0;
+static int	g_cap_auto = 0;		/* started by a click, ends with the program */
+static int	g_cap_swallow_up = 0;	/* the click that started it */
+static int	g_win_has_focus = 1;
+static void	sdl_update_capture(Window_info *win);
+static int	sdl_captured_mouse_event(Window_info *win, SDL_Event *ev);
+static void	sdl_set_capture(Window_info *win, int on, int is_auto);
+int		adb_direct_mouse_reader(void);
 void ui_auto_share(void);
 void ui_auto_bridge(void);
 void ui_helper_offer(void);
@@ -1400,6 +1408,7 @@ sdl_poll_events(void)
 	/* Pick up fullscreen / hide-cursor changes made from the F4 config menu. */
 	sdl_sync_fullscreen(win);
 	sdl_update_cursor_visibility();
+	sdl_update_capture(win);
 	sdl_drain_key_queue(win);
 
 	while(SDL_PollEvent(&ev)) {
@@ -1408,6 +1417,9 @@ sdl_poll_events(void)
 				ev.type == SDL_EVENT_DROP_TEXT) {
 			printf("Drop event %d: %s\n", (int)ev.type,
 				ev.drop.data ? ev.drop.data : "(none)");
+		}
+		if(sdl_captured_mouse_event(win, &ev)) {
+			continue;		/* mouse captured: all to the IIgs */
 		}
 		if(ui_handle_event(&ev)) {
 			continue;		/* menu bar / window / status bar */
@@ -1438,6 +1450,13 @@ sdl_poll_events(void)
 		case SDL_EVENT_WINDOW_RESTORED:
 			/* Repaint the whole screen when the window (re)appears or resizes. */
 			video_set_x_refresh_needed(g_mainwin_info.kimage_ptr, 1);
+			break;
+		case SDL_EVENT_WINDOW_FOCUS_GAINED:
+			g_win_has_focus = 1;
+			break;
+		case SDL_EVENT_WINDOW_FOCUS_LOST:
+			g_win_has_focus = 0;
+			sdl_update_capture(win);	/* let go of the mouse */
 			break;
 		case SDL_EVENT_WINDOW_MOUSE_ENTER:
 			g_mouse_over_window = 1;
@@ -1576,6 +1595,16 @@ sdl_poll_events(void)
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		case SDL_EVENT_MOUSE_BUTTON_UP:
+			if(ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+					ev.button.button == SDL_BUTTON_LEFT &&
+					adb_direct_mouse_reader() && g_win_has_focus &&
+					!ui_is_modal() && !g_ui_pause) {
+				/* a program that reads the mouse itself: this
+				 * click captures the mouse and is not passed on */
+				sdl_set_capture(win, 1, 1);
+				g_cap_swallow_up = 1;
+				break;
+			}
 			SDL_ConvertEventToRenderCoordinates(win->renderer, &ev);
 			mask = sdl_button_mask(ev.button.button);
 			mx = video_scale_mouse_x(win->kimage_ptr, (int)ev.button.x, 0);
@@ -1660,6 +1689,102 @@ sdl_request_record_toggle(void)
 	g_rec_toggle_requested = 1;
 }
 
+/* Mouse capture (Machine > Capture Mouse, F8): the host pointer is hidden
+ * and held, and the IIgs gets movement only, as from a real mouse. Programs
+ * that read the mouse themselves (adb_direct_mouse_reader) keep their own
+ * pointer; without the capture it stops short of the screen edges. Such a
+ * program is captured by a click into the picture. */
+
+int	adb_mouse_captured(void);
+void	adb_set_mouse_capture(int on);
+void	adb_mouse_capture_move(Kimage *kimage_ptr, float dx, float dy,
+					int buttons, int buttons_valid);
+int	adb_direct_mouse_reader(void);
+
+void
+sdl_request_mouse_capture_toggle(void)
+{
+	g_cap_toggle_req = 1;
+}
+
+static void
+sdl_set_capture(Window_info *win, int on, int is_auto)
+{
+	if(on == adb_mouse_captured()) {
+		return;
+	}
+	SDL_SetWindowRelativeMouseMode(win->window, on ? true : false);
+	adb_set_mouse_capture(on);
+	g_cap_auto = on && is_auto;
+	if(on) {
+#ifdef __APPLE__
+		ui_message("Mouse captured - F8 (fn-F8) releases it");
+#else
+		ui_message("Mouse captured - F8 releases it");
+#endif
+	}
+}
+
+static void
+sdl_update_capture(Window_info *win)
+{
+	if(g_cap_toggle_req) {
+		g_cap_toggle_req = 0;
+		if(adb_mouse_captured()) {
+			sdl_set_capture(win, 0, 0);
+			ui_message("Mouse released");
+		} else if(g_win_has_focus && !ui_is_modal()) {
+			sdl_set_capture(win, 1, 0);
+		}
+	}
+	if(adb_mouse_captured() && (!g_win_has_focus || ui_is_modal() ||
+			g_ui_pause || (g_cap_auto && !adb_direct_mouse_reader()))) {
+		sdl_set_capture(win, 0, 0);
+	}
+}
+
+/* Mouse events while captured: movement and buttons go to the IIgs only.
+ * Returns 1 if the event was used. */
+static int
+sdl_captured_mouse_event(Window_info *win, SDL_Event *ev)
+{
+	Kimage	*k = win->kimage_ptr;
+	int	mask;
+
+	switch(ev->type) {
+	case SDL_EVENT_MOUSE_MOTION:
+		if(!adb_mouse_captured()) {
+			return 0;
+		}
+		/* window points -> picture pixels -> IIgs 640 x 400 units */
+		SDL_ConvertEventToRenderCoordinates(win->renderer, ev);
+		adb_mouse_capture_move(k,
+			ev->motion.xrel * (float)k->scale_width_to_a2 / 65536.0f,
+			ev->motion.yrel * (float)k->scale_height_to_a2 / 65536.0f,
+			0, 0);
+		return 1;
+	case SDL_EVENT_MOUSE_BUTTON_DOWN:
+	case SDL_EVENT_MOUSE_BUTTON_UP:
+		if(ev->type == SDL_EVENT_MOUSE_BUTTON_UP && g_cap_swallow_up &&
+					ev->button.button == SDL_BUTTON_LEFT) {
+			g_cap_swallow_up = 0;
+			return 1;
+		}
+		if(!adb_mouse_captured()) {
+			return 0;
+		}
+		mask = sdl_button_mask(ev->button.button);
+		adb_mouse_capture_move(k, 0, 0,
+			(ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN) ? mask : 0,
+			mask & 7);
+		return 1;
+	case SDL_EVENT_MOUSE_WHEEL:
+		return adb_mouse_captured();
+	default:
+		return 0;
+	}
+}
+
 /* Developer aids (headless UI checks):
  *   EMUBUDDY_CLICKS="frame:x:y;frame:x:y"  inject a left click at logical x,y
  *   EMUBUDDY_SNAPSHOT=<file.bmp>           write the whole window, then quit
@@ -1723,7 +1848,8 @@ sdl_dev_drops(Window_info *win, int frames)
 }
 
 /* EMUBUDDY_MOUSE="frame:op:x:y;..." op d = move then press 2 frames later,
- * m = move, u = move then release 2 frames later (logical coordinates). */
+ * m = move, u = move then release 2 frames later (logical coordinates),
+ * r = relative movement of x,y window points (for a captured mouse). */
 static void
 sdl_dev_mouse(Window_info *win, int frames)
 {
@@ -1732,7 +1858,18 @@ sdl_dev_mouse(Window_info *win, int frames)
 	char		op;
 
 	while(p && sscanf(p, "%d:%c:%d:%d%n", &f, &op, &x, &y, &n) == 4) {
-		if(f == frames || (op != 'm' && f + 2 == frames)) {
+		if(op == 'r' && f == frames) {
+			SDL_Event	e;
+
+			/* relative movement of x,y window points (captured) */
+			SDL_zero(e);
+			e.type = SDL_EVENT_MOUSE_MOTION;
+			e.motion.xrel = (float)x;
+			e.motion.yrel = (float)y;
+			e.motion.windowID = SDL_GetWindowID(win->window);
+			SDL_PushEvent(&e);
+		} else if(op != 'r' &&
+			(f == frames || (op != 'm' && f + 2 == frames))) {
 			SDL_Event	e;
 			float		wx, wy;
 

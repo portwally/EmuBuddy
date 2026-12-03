@@ -95,6 +95,12 @@ int g_mouse_a2_button = 0;
 int g_mouse_fifo_pos = 0;
 int g_mouse_raw_x = 0;
 int g_mouse_raw_y = 0;
+/* EmuBuddy: mouse capture (KEGS's F8 "warp pointer" mode, g_warp_pointer)
+ *  and the detection of programs that read the ADB mouse themselves */
+static int	g_mouse_resync = 0;	/* capture ended: take the next host
+					 *  position without a burst of deltas */
+static float	g_cap_frac_x = 0, g_cap_frac_y = 0;
+static int	g_direct_mouse_seen = 0;
 
 #define ADB_MOUSE_FIFO		8
 
@@ -1319,6 +1325,81 @@ adb_get_keypad_xy(int get_y)
 // g_mouse_a2_x/y: last x,y returned through $c024 to software.
 // So, reading $c024 return g_mouse_fifo[].x - g_mouse_a2_x.
 // And, in simple cases, host mouse movement just sets g_mouse_fifo[0].x=raw_x
+/* 320-mode Super Hi-Res: the mouse range is cut in half */
+static int
+adb_mouse_x_halved(void)
+{
+	return (g_num_lines_prev_superhires == 200) &&
+		(g_num_lines_prev_superhires640 == 0) &&
+		((g_slow_memory_ptr[0x19d00] & 0x80) == 0);
+}
+
+int
+adb_mouse_captured(void)
+{
+	return g_warp_pointer;
+}
+
+/* Turns the mouse capture on or off. While captured, the host sends
+ * movement only (adb_mouse_capture_move) and the IIgs gets deltas with no
+ * edges, as from a real mouse. */
+void
+adb_set_mouse_capture(int on)
+{
+	on = (on != 0);
+	if(on == g_warp_pointer) {
+		return;
+	}
+	g_warp_pointer = on;
+	g_hide_pointer = on;
+	g_cap_frac_x = 0;
+	g_cap_frac_y = 0;
+	if(on) {
+		/* go on from where the IIgs is now, in its own units */
+		g_mouse_raw_x = g_mouse_fifo[0].x;
+		g_mouse_raw_y = g_mouse_fifo[0].y;
+	} else {
+		g_mouse_resync = 1;
+	}
+}
+
+/* Captured movement in the IIgs's 640 x 400 units (fractions kept) */
+void
+adb_mouse_capture_move(Kimage *kimage_ptr, float dx, float dy, int buttons,
+							int buttons_valid)
+{
+	int	ix, iy;
+
+	if(!g_warp_pointer) {
+		return;
+	}
+	if(adb_mouse_x_halved()) {
+		dx = dx / 2;
+	}
+	dy = dy / 2;
+	g_cap_frac_x += dx;
+	g_cap_frac_y += dy;
+	ix = (int)g_cap_frac_x;
+	iy = (int)g_cap_frac_y;
+	g_cap_frac_x -= ix;
+	g_cap_frac_y -= iy;
+	if(ix == 0 && iy == 0 && buttons_valid == 0) {
+		return;
+	}
+	adb_update_mouse(kimage_ptr, ix, iy, buttons, 0x1000 | (buttons_valid & 7));
+}
+
+/* 1 while a program reads the mouse at $C024 itself, without the Event
+ * Manager, on the Super Hi-Res screen (games like TileTown 2): such a
+ * program keeps its own pointer and needs the capture to reach the edges.
+ * It reads only when the mouse moved, so this holds until the Event
+ * Manager reads the mouse again or Super Hi-Res is off. */
+int
+adb_direct_mouse_reader(void)
+{
+	return g_direct_mouse_seen && (g_num_lines_prev_superhires == 200);
+}
+
 int
 adb_update_mouse(Kimage *kimage_ptr, int x, int y, int button_states,
 							int buttons_valid)
@@ -1375,9 +1456,7 @@ adb_update_mouse(Kimage *kimage_ptr, int x, int y, int button_states,
 			/* cursor has left a2 window, show it */
 			g_hide_pointer = 0;
 		}
-		if((g_num_lines_prev_superhires == 200) &&
-				(g_num_lines_prev_superhires640 == 0) &&
-				((g_slow_memory_ptr[0x19d00] & 0x80) == 0)) {
+		if(adb_mouse_x_halved()) {
 			// In 320-mode superhires, cut mouse range in half
 			x = x >> 1;
 		}
@@ -1385,6 +1464,17 @@ adb_update_mouse(Kimage *kimage_ptr, int x, int y, int button_states,
 	}
 
 	mouse_compress_fifo(dfcyc);
+
+	if(g_mouse_resync && !g_warp_pointer) {
+		/* EmuBuddy: the capture just ended. The host pointer is somewhere
+		 *  else now: move the target there without sending the program
+		 *  the difference as movement. */
+		g_mouse_resync = 0;
+		g_mouse_a2_x += (x - g_mouse_fifo[0].x);
+		g_mouse_a2_y += (y - g_mouse_fifo[0].y);
+		g_mouse_fifo[0].x = x;
+		g_mouse_fifo[0].y = y;
+	}
 
 #if 0
 	printf("Update Mouse called with buttons:%d x,y:%d,%d, fifo:%d,%d, "
@@ -1527,6 +1617,13 @@ mouse_read_c024(dword64 dfcyc)
 		/* see if event manager appears to be active */
 		em_active = g_memory_ptr[tool_start + 6*4] +
 				(g_memory_ptr[tool_start + 6*4 + 1] << 8);
+	}
+	if(!em_active && (g_num_lines_prev_superhires == 200)) {
+		g_direct_mouse_seen = 1;	/* EmuBuddy: a direct reader */
+	} else if(em_active) {
+		g_direct_mouse_seen = 0;
+	}
+	if(em_active) {
 		if(g_warp_pointer) {
 			em_active = 0;
 		}
@@ -2106,10 +2203,7 @@ adb_physical_key_update(Kimage *kimage_ptr, int raw_a2code, word32 unicode_c,
 			}
 			break;
 		case 0x08: /* F8 - warp pointer */
-			g_warp_pointer = !g_warp_pointer;
-			g_hide_pointer = g_warp_pointer;
-			printf("New warp:%d, new hide:%d\n", g_warp_pointer,
-								g_hide_pointer);
+			/* EmuBuddy: F8 is Capture Mouse, handled by the window */
 			break;
 		case 0x09: /* F9 - swap paddles */
 			if(CTRL_DOWN) {
