@@ -3927,6 +3927,9 @@ window(void)
 					}
 				}
 			}
+			if(frame == 30 && getenv("LAUNCHER_TYPE") && g_arcade) {	/* test aid: type to search */
+				fe_text(getenv("LAUNCHER_TYPE"));
+			}
 			if(frame == 3 && getenv("LAUNCHER_SEL") && g_nprof > 0) {		/* test aid: select a game */
 				g_sel = atoi(getenv("LAUNCHER_SEL")) % g_nprof;
 			}

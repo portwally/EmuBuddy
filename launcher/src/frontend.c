@@ -624,10 +624,27 @@ facts(const Profile *p, char *out, int n)
 	}
 }
 
+/* 1 if the name starts with the typed text (case does not count) */
+static int
+search_starts(const char *name)
+{
+	return SDL_strncasecmp(name, g_search, strlen(g_search)) == 0;
+}
+
+/* Typing finds the names that start with the text ("P" finds Pac-Man, not
+ * Apple Panic); only when no name starts with it, the names that contain it. */
 static int
 search_match(const char *name)
 {
-	return !g_search[0] || eb_strcasestr(name, g_search) != NULL;
+	int	n = g_d.count ? *g_d.count : 0, prefix = 0;
+
+	if(!g_search[0]) {
+		return 1;
+	}
+	for(int i = 0; i < n && !prefix; i++) {	/* a few hundred names: cheap */
+		prefix = search_starts(profile_name(&g_d.list[i]));
+	}
+	return prefix ? search_starts(name) : eb_strcasestr(name, g_search) != NULL;
 }
 
 /* a five-point star (the favourite mark) */
