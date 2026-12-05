@@ -2178,6 +2178,19 @@ sdl_dev_snapshot(Window_info *win)
 extern int	g_window_scale;		/* 1..4, saved in the config */
 static int	g_cli_fixed_size = 0;
 
+static int	g_want_scale = 0;	/* -scale n: the size asked for (0 = none); see sdl_window_size */
+
+/* The usable area of the window's screen (without menu bar and Dock). */
+static int
+sdl_usable(Window_info *win, SDL_Rect *r)
+{
+	if(getenv("EMUBUDDY_USABLE") &&		/* test aid: "WxH" pretends this screen */
+			sscanf(getenv("EMUBUDDY_USABLE"), "%dx%d", &r->w, &r->h) == 2) {
+		return 1;
+	}
+	return SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(win->window), r);
+}
+
 /* Largest scale <= want whose window fits the screen's usable area. */
 static int
 sdl_fit_scale(Window_info *win, int want)
@@ -2185,19 +2198,40 @@ sdl_fit_scale(Window_info *win, int want)
 	SDL_Rect	r;
 	int		s = want;
 
-	if(getenv("EMUBUDDY_USABLE") &&		/* test aid: "WxH" pretends this screen */
-			sscanf(getenv("EMUBUDDY_USABLE"), "%dx%d", &r.w, &r.h) == 2) {
-		while(s > 1 && (win->width_req * s > r.w ||
-			(win->main_height + UI_TOP_H + UI_BOT_H) * s + 40 > r.h)) {
-			s--;
-		}
-	} else if(SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(win->window), &r)) {
+	if(sdl_usable(win, &r)) {
 		while(s > 1 && (win->width_req * s > r.w ||
 			(win->main_height + UI_TOP_H + UI_BOT_H) * s + 40 > r.h)) {
 			s--;
 		}
 	}
 	return s;
+}
+
+/* The window size for scale want. When the whole size does not fit the screen
+ * (3x of a 640 picture is taller than a laptop screen) the window gets as big
+ * as fits, in between two whole sizes, rather than dropping back to the next
+ * whole size that fits, which can be 1x. Returns the scale used. */
+static float
+sdl_window_size(Window_info *win, int want, int *ww, int *wh)
+{
+	int	s = sdl_fit_scale(win, want), th = win->main_height + UI_TOP_H + UI_BOT_H;
+	float	f = (float)s;
+	SDL_Rect r;
+
+	if(s < want && sdl_usable(win, &r)) {
+		float fw = (float)r.w / (float)win->width_req, fh = (float)(r.h - 40) / (float)th;
+
+		f = fw < fh ? fw : fh;
+		if(f > (float)want) {
+			f = (float)want;
+		}
+		if(f < (float)s) {
+			f = (float)s;
+		}
+	}
+	*ww = (int)((float)win->width_req * f);
+	*wh = (int)((float)th * f);
+	return f;
 }
 
 /* View > Window Size: does this scale fit the screen? */
@@ -2215,6 +2249,7 @@ sdl_set_window_scale(int s)
 
 	g_window_scale = sdl_fit_scale(win, s);
 	g_cli_fixed_size = 0;
+	g_want_scale = 0;		/* chosen in the menu: whole sizes only */
 	if(g_fullscreen) {
 		g_fullscreen = 0;		/* leave fullscreen first */
 		sdl_sync_fullscreen(win);
@@ -2232,21 +2267,22 @@ sdl_apply_cli(void)
 	emubuddy_cli_window(&w, &h, &scale);
 	if(scale > 0) {
 		g_window_scale = scale;			/* -scale n */
+		g_want_scale = scale;
 	}
 	if(g_window_scale > 1 && !g_fullscreen) {
-		scale = sdl_fit_scale(win, g_window_scale);
-		if(scale < g_window_scale) {
+		int	ww, wh;
+		float	f = sdl_window_size(win, g_window_scale, &ww, &wh);
+
+		if(f < (float)g_window_scale) {
 			SDL_Rect r;
 
-			SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(
-							win->window), &r);
+			sdl_usable(win, &r);
 			printf("EmuBuddy: window size %dx doesn't fit the screen "
-				"(%dx%d usable), using %dx\n", g_window_scale,
-				r.w, r.h, scale);
+				"(%dx%d usable), using %.2fx\n", g_window_scale,
+				r.w, r.h, f);
 		}
-		g_window_scale = scale;
-		SDL_SetWindowSize(win->window, win->width_req * scale,
-				(win->main_height + UI_TOP_H + UI_BOT_H) * scale);
+		g_window_scale = sdl_fit_scale(win, g_window_scale);	/* the menu's whole size */
+		SDL_SetWindowSize(win->window, ww, wh);
 	}
 	if(w > 0 && h > 0) {
 		g_cli_fixed_size = 1;
@@ -2784,10 +2820,10 @@ sdl_update_display(Window_info *win)
 		win->pixels_per_line = w;
 		video_update_scale(win->kimage_ptr, w, h, 1);
 		if(!g_cli_fixed_size) {
-			int sc = sdl_fit_scale(win, g_window_scale);
+			int	ww, wh;
 
-			SDL_SetWindowSize(win->window, w * sc,
-					(h + UI_TOP_H + UI_BOT_H) * sc);
+			sdl_window_size(win, g_want_scale > g_window_scale ? g_want_scale : g_window_scale, &ww, &wh);
+			SDL_SetWindowSize(win->window, ww, wh);
 		}
 		/* Honor -noaspect here too, matching init and the CRT path; otherwise
 		 * a stretched view reverts to letterbox after the first mode change. */

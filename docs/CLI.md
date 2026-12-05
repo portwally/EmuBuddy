@@ -70,7 +70,7 @@ used when its slot is set to "Your Card" in the IIgs Control Panel.
 |---|---|
 | `-window`, `-nowindow` | window or full screen |
 | `-resolution <WxH>` | window size, e.g. `1408x1136` |
-| `-scale <n>` | window size as a multiple of the IIgs screen (made smaller if it doesn't fit the screen) |
+| `-scale <n>` | window size as a multiple of the IIgs screen (if it doesn't fit the screen, the window gets as big as fits, for example 1.77x on a laptop) |
 | `-crt` | curved CRT effect |
 | `-screen <n>` | open on screen n: 1 is the main screen, 2 the next (the order the system lists them); the Launcher passes it for "Games on the Other Screen" |
 | `-nostatus` | no status bar under the picture (the EmuBuddy Launcher passes it when a game's Status bar box is off) |
@@ -130,7 +130,7 @@ If Ghostscript is missing, EmuBuddy keeps the print job and shows a "Ghostscript
 
 ## Window size
 
-View > Window Size 1x / 2x / 3x / 4x resizes the window; sizes that don't fit the screen are greyed out. The choice is saved. `-scale n` does the same for one run (and steps down if it doesn't fit). Full Screen is F11.
+View > Window Size 1x / 2x / 3x / 4x resizes the window; sizes that don't fit the screen are greyed out. The choice is saved. `-scale n` does the same for one run; if that size doesn't fit, the window gets as big as the screen allows (also between two whole sizes). Full Screen is F11.
 
 ## Screenshots and video
 
