@@ -7,6 +7,7 @@
 #include "localtalk.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 extern int	g_serial_cfg[2];
 extern char	*g_serial_device[2];
@@ -17,6 +18,7 @@ extern int	g_mb_speech;		/* mbspeech.c: speech chips 0-2 */
 extern int	g_slot7_scsi;
 extern int	g_uthernet2_slot;
 extern int	g_ceyes2_slot;
+extern char	*g_ceyes2_picture;	/* ceyes2.c: "" = the camera */
 extern int	g_pctransporter_slot;	/* pctransporter.c */
 void		pctransporter_attach(int slot);
 extern int	g_config_kegs_update_needed;
@@ -173,6 +175,35 @@ apply(void)
 	load_pending();
 }
 
+/* The picture chosen for ComputerEyes/2, instead of the camera */
+static void
+ceyes2_picture_picked(const char *path)
+{
+	const char	*dot = strrchr(path, '.');
+
+	if(!dot || (strcasecmp(dot, ".png") && strcasecmp(dot, ".bmp"))) {
+		ui_message("ComputerEyes/2 takes a PNG or BMP picture");
+		return;
+	}
+	cfg_file_update_ptr(&g_ceyes2_picture, path, 1);
+	ui_message("ComputerEyes/2 scans this picture");
+}
+
+/* Where ComputerEyes/2's picture comes from, for the status line */
+static void
+ceyes2_source(char *buf, int n)
+{
+	const char	*name;
+
+	if(!g_ceyes2_picture || !g_ceyes2_picture[0]) {
+		snprintf(buf, n, "ComputerEyes/2: takes its picture from the camera");
+		return;
+	}
+	name = strrchr(g_ceyes2_picture, '/');
+	name = name ? name + 1 : g_ceyes2_picture;
+	snprintf(buf, n, "ComputerEyes/2: scans the picture %.36s", name);
+}
+
 /* The file chosen as the ROM of the High-Speed SCSI Card */
 static void
 scsi_rom_picked(const char *path)
@@ -191,7 +222,7 @@ static void
 slots_draw(UiWindow *win, int cx, int cy)
 {
 	int	i, y, dirty = is_dirty(), cw = win->w - 2, by;
-	char	label[16];
+	char	label[16], line[80];
 
 	for(i = 0; i < 7; i++) {
 		const SlotDef *s = &g_slots[i];
@@ -235,7 +266,9 @@ slots_draw(UiWindow *win, int cx, int cy)
 	ui_draw_text(cx + 10, cy + by + 102, !g_mb_sc01 ? "Votrax SC-01: off" :
 		g_sc01_found ? "Votrax SC-01: on the Mockingboard, its ROM is there" :
 		"Votrax SC-01: needs its ROM, sc01a.bin or votrax.zip", UI_GREY);
-	by += 17 + 17 + 17 + 17 + 17 + 17 + 17 + 8;
+	ceyes2_source(line, sizeof(line));
+	ui_draw_text(cx + 10, cy + by + 119, line, UI_GREY);
+	by += 17 + 17 + 17 + 17 + 17 + 17 + 17 + 17 + 8;
 	if(ui_button(win, cx, cy, 10, by, 110, 24, "SCSI ROM...", 1)) {
 		ui_file_browser_open("Choose the SCSI Card ROM", scsi_rom_picked);
 	}
@@ -264,6 +297,18 @@ slots_draw(UiWindow *win, int cx, int cy)
 			g_mb_speech == 1 ? "One speech chip (SSI-263)" :
 						"Two speech chips (SSI-263)");
 	}
+	/* ComputerEyes/2: a picture file, or back to the camera; at once */
+	if(ui_button(win, cx, cy, 10 + 3 * (110 + 8), by, 84, 24,
+			(g_ceyes2_picture && g_ceyes2_picture[0]) ? "Camera" :
+							"Picture...", 1)) {
+		if(g_ceyes2_picture && g_ceyes2_picture[0]) {
+			cfg_file_update_ptr(&g_ceyes2_picture, "", 1);
+			ui_message("ComputerEyes/2 uses the camera");
+		} else {
+			ui_file_browser_open("Choose a picture for ComputerEyes/2",
+							ceyes2_picture_picked);
+		}
+	}
 	if(ui_button(win, cx, cy, cw - 10 - 80, by, 80, 24, "Apply", dirty)) {
 		apply();
 	}
@@ -290,7 +335,7 @@ ui_slots_toggle(void)
 	snprintf(g_slots_win.title, sizeof(g_slots_win.title), "Slots");
 	g_slots_win.w = 640;		/* five choices (ui_segment sizes them by their labels); at
 				 * most 640, the width of the screen */
-	g_slots_win.h = UI_TITLE_H + 6 + 7 * ROW_H + 4 + 119 + 8 + 24 + 12;
+	g_slots_win.h = UI_TITLE_H + 6 + 7 * ROW_H + 4 + 136 + 8 + 24 + 12;
 	g_rom_found = hsscsi_rom_found();
 	g_sc01_found = mbspeech_sc01_rom_found();
 	g_slots_win.closable = 1;
