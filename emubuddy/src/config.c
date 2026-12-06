@@ -68,6 +68,7 @@ extern int g_joystick_swap_buttons;
 extern int g_voc_enable;
 extern int g_secondsight;
 extern int g_ceyes2_slot;
+extern int g_ceyesgs_slot;
 extern int g_mb_speech;
 extern int g_mb_sc01;		/* mbspeech.c: the Votrax SC-01 */
 extern char *g_sc01_rom;
@@ -407,6 +408,7 @@ Cfg_menu g_cfg_video_menu[] = {
 { "Enable VOC,0,Disabled,1,Enabled", KNMP(g_voc_enable), CFGTYPE_INT },
 { "Second Sight VGA card,0,Disabled,1,Enabled", KNMP(g_secondsight), CFGTYPE_INT },
 { "ComputerEyes/2 slot,0,None,3,Slot 3", KNMP(g_ceyes2_slot), CFGTYPE_INT },
+{ "Color ComputerEyes GS slot,0,None,3,Slot 3", KNMP(g_ceyesgs_slot), CFGTYPE_INT },
 { "Default Main Window width", KNMP(g_mainwin_width), CFGTYPE_INT },
 { "Default Main Window height", KNMP(g_mainwin_height), CFGTYPE_INT },
 { "Main Window X position", KNMP(g_mainwin_xpos), CFGTYPE_INT },

@@ -313,7 +313,7 @@
       <tr><td>Slot 1, the printer port</td><td>Idle, a modem, an ImageWriter printer or a PostScript printer (Chapter 6)</td></tr>
       <tr><td>Slot 2, the modem port</td><td>Idle, or a modem that dials Internet addresses in place of phone numbers, for terminal programs</td></tr>
       <tr><td>Either port</td><td>AppleTalk, when the IIgs itself is set to use the port for it. You do not choose that here (Chapter 5).</td></tr>
-      <tr><td>Slot 3</td><td>Empty, a Video Overlay Card, the Second Sight VGA card, an Uthernet II network card or the ComputerEyes/2 video digitizer (see below)</td></tr>
+      <tr><td>Slot 3</td><td>Empty, a Video Overlay Card, the Second Sight VGA card, an Uthernet II network card or a video digitizer: the ComputerEyes/2 or the Color ComputerEyes GS (see below)</td></tr>
       <tr><td>Slot 4</td><td>Empty, a Mockingboard or Phasor sound card (see below), an Uthernet II network card (Chapter 5) or the PC Transporter (see below)</td></tr>
       <tr><td>Slots 5 and 6</td><td>The built-in 3.5-inch and 5.25-inch drives</td></tr>
       <tr><td>Slot 7</td><td>Empty, the Hard Disk Card with its seven hard disks, or the High-Speed SCSI Card (see below)</td></tr>
@@ -356,7 +356,7 @@
     <h2>ComputerEyes/2</h2>
     <p>Digital Vision&rsquo;s ComputerEyes/2 of 1986 turned the picture of a video camera into an Apple II picture. The Apple scans it one column at a time, a few seconds for the whole picture, into hi-res: black and white, or 8 levels of grey. The subject had to keep still. In EmuBuddy the camera is your computer&rsquo;s camera, or a picture file.</p>
     <ol>
-      <li>Choose ComputerEyes/2 for slot 3 in the Slots window and click Apply. No ROM file is needed.</li>
+      <li>Choose CE/2 (ComputerEyes/2) for slot 3 in the Slots window and click Apply. No ROM file is needed.</li>
       <li>Start a program that uses the card (see below). The first time, your computer asks whether EmuBuddy may use the camera: allow it.</li>
     </ol>
     <p><b>The camera</b> is on only while a program uses the card, and goes off ten seconds after it stops. The picture is the middle of what the camera sees, at the shape of a television of the time, 4:3. A camera needs a moment to adjust to the light, so a scan may wait a second before it starts.</p>
@@ -372,7 +372,7 @@
 POKE 30783,48: CALL 30720
 HGR: POKE 49234,0: CALL 30726</pre>
     <p>The <code>POKE 30783</code> tells the routines the card&rsquo;s slot (48 is slot 3 times 16) and <code>CALL 30720</code> finds the card. <code>CALL 30726</code> scans a picture in 8 levels of grey, which takes about three seconds; <code>CALL 30723</code> scans one in black and white, in about five. A key pressed during the scan stops it.</p>
-    <div class="note"><span class="nt">By the way</span>ComputerEyes/2 in EmuBuddy is new. It follows the card in the MAME emulator, by R. Belmont, but finds each pixel the way Digital Vision&rsquo;s routines ask for it, so both kinds of scan fill the whole picture, as MAME&rsquo;s card does not. It was tried with those routines, a Mac&rsquo;s camera and picture files, started from the disk and from the Finder. The card&rsquo;s brightness and contrast settings, and its switch that put the camera&rsquo;s picture on the monitor for aiming, do nothing yet. Digital Vision&rsquo;s later Color ComputerEyes for the IIgs is a different card, and EmuBuddy does not have it.</div>
+    <div class="note"><span class="nt">By the way</span>ComputerEyes/2 in EmuBuddy is new. It follows the card in the MAME emulator, by R. Belmont, but finds each pixel the way Digital Vision&rsquo;s routines ask for it, so both kinds of scan fill the whole picture, as MAME&rsquo;s card does not. It was tried with those routines, a Mac&rsquo;s camera and picture files, started from the disk and from the Finder. The card&rsquo;s brightness and contrast settings, and its switch that put the camera&rsquo;s picture on the monitor for aiming, do nothing yet. Digital Vision&rsquo;s later Color ComputerEyes GS for the IIgs is a different card: CE GS in the Slots window.</div>
 
     <h2>The Mockingboard and the Phasor</h2>
     <p>The Mockingboard, made by Sweet Micro Systems, was the sound card of Apple II games: two sound chips with three voices each, one for the left speaker and one for the right. Its sockets took the SSI-263 speech chip, and programs written for it talk. Applied Engineering&rsquo;s Phasor of 1986 has four sound chips, two for each side, and plays Mockingboard programs too; programs made for the Phasor use all four.</p>
@@ -798,8 +798,8 @@ HGR: POKE 49234,0: CALL 30726</pre>
     <table class="keys opts">
       <tr><td><code>-sl1</code> <i>card</i></td><td><code>imagewriter</code>, <code>postscript</code>, <code>modem</code> or <code>none</code></td></tr>
       <tr><td><code>-sl2</code> <i>card</i></td><td><code>modem</code>, <code>imagewriter</code>, <code>postscript</code>, <code>fujinet</code> (the FujiNet as a card of its own) or <code>none</code></td></tr>
-      <tr><td><code>-sl3</code> <i>card</i></td><td><code>uthernet2</code>, <code>voc</code> (the Video Overlay Card), <code>secondsight</code> (the Second Sight VGA card), <code>ceyes2</code> (ComputerEyes/2) or <code>none</code></td></tr>
-      <tr><td><code>-ceyes2pic</code> <i>file</i></td><td>A PNG or BMP picture that ComputerEyes/2 scans instead of the camera</td></tr>
+      <tr><td><code>-sl3</code> <i>card</i></td><td><code>uthernet2</code>, <code>voc</code> (the Video Overlay Card), <code>secondsight</code> (the Second Sight VGA card), <code>ceyes2</code> (ComputerEyes/2), <code>ceyesgs</code> (Color ComputerEyes GS) or <code>none</code></td></tr>
+      <tr><td><code>-ceyes2pic</code> <i>file</i></td><td>A PNG or BMP picture that the ComputerEyes cards scan instead of the camera</td></tr>
       <tr><td><code>-sl4</code> <i>card</i></td><td><code>mockingboard</code>, <code>phasor</code>, <code>uthernet2</code>, <code>pctransporter</code> or <code>none</code></td></tr>
       <tr><td><code>-mbspeech</code> <i>n</i></td><td>Speech chips on the Mockingboard or Phasor: <code>0</code>, <code>1</code> (if not given) or <code>2</code></td></tr>
       <tr><td><code>-sl7</code> <i>card</i></td><td><code>hd</code> (the Hard Disk Card; <code>scsi</code> means the same), <code>hsscsi</code> (the High-Speed SCSI Card) or <code>none</code></td></tr>

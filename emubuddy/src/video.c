@@ -645,6 +645,7 @@ video_reset()
 	voc_reset();
 	secondsight_reset();
 	ceyes2_reset();
+	ceyesgs_reset();
 
 	stat = ALL_STAT_TEXT | ALL_STAT_ANNUNC3 |
 					(0xf << BIT_ALL_STAT_TEXT_COLOR);

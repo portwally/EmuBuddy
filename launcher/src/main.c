@@ -862,7 +862,7 @@ static Choice g_ch[] = {
 	{ "mhz", { "1", "2.8", "8", "16", "32", "64", "128", "max" }, 8, -1 },
 	{ "sl1", { "none", "imagewriter", "postscript", "modem" }, 4, 0 },
 	{ "sl2", { "none", "modem", "imagewriter", "fujinet" }, 4, 0 },
-	{ "sl3", { "none", "uthernet2", "voc", "secondsight", "ceyes2" }, 5, 0 },
+	{ "sl3", { "none", "uthernet2", "voc", "secondsight", "ceyes2", "ceyesgs" }, 6, 0 },
 	{ "sl4", { "none", "mockingboard", "phasor", "uthernet2", "pctransporter" }, 5, 0 },
 	{ "mbspeech", { "0", "1", "2" }, 3, -1 },
 	{ "sl7", { "none", "scsi", "hsscsi" }, 3, 1 },	/* scsi: the hard disk card */
@@ -1214,7 +1214,7 @@ edit_open_full(void)
 {
 	focus_clear();
 	snprintf(g_edit_win.title, sizeof(g_edit_win.title), "%s", g_e.is_new ? T("New Profile") : T("Edit Profile"));
-	g_edit_win.w = 790;		/* slot 4 has five choices */
+	g_edit_win.w = 810;		/* slot 3 has six choices */
 	g_edit_win.h = 614 + 24;		/* + the speech-chip row */
 	g_edit_win.modal = 1;
 	g_edit_win.closable = 1;

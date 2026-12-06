@@ -927,6 +927,11 @@ void ceyes2_reset(void);
 word32 ceyes2_read(int reg, dword64 dfcyc);
 void ceyes2_write(int reg, int val);
 
+/* ceyesgs.c */
+void ceyesgs_reset(void);
+word32 ceyesgs_read(int reg, dword64 dfcyc);
+void ceyesgs_write(int reg, int val);
+
 /* secondsight.c */
 word32 secondsight_devsel_read(word32 loc, dword64 dfcyc);
 void secondsight_devsel_write(word32 loc, word32 val, dword64 dfcyc);

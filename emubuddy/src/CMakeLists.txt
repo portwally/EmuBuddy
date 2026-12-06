@@ -112,6 +112,7 @@ set(GSPLUS_CORE_SOURCES
     voc.c
     secondsight.c
     ceyes2.c
+    ceyesgs.c
     mbspeech.c
     ssi263/ssi263.c
     ssi263/ssi263dsp.c
@@ -370,7 +371,7 @@ if(APPLE)
             "EmuBuddy's Apple IIgs uses the local network for AppleTalk: to find file servers, printers and other computers."
             "$<TARGET_BUNDLE_DIR:gsplus-sdl>/Contents/Info.plist"
         COMMAND plutil -replace NSCameraUsageDescription -string
-            "EmuBuddy's ComputerEyes/2 card takes its picture from the camera, so the Apple IIgs can digitize it."
+            "EmuBuddy's ComputerEyes cards take their picture from the camera, so the Apple IIgs can digitize it."
             "$<TARGET_BUNDLE_DIR:gsplus-sdl>/Contents/Info.plist"
         COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:gsplus-sdl>/EmuBuddy.d"
         COMMAND codesign --force --sign "${EMUBUDDY_SIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:gsplus-sdl>"

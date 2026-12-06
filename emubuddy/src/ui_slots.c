@@ -18,6 +18,7 @@ extern int	g_mb_speech;		/* mbspeech.c: speech chips 0-2 */
 extern int	g_slot7_scsi;
 extern int	g_uthernet2_slot;
 extern int	g_ceyes2_slot;
+extern int	g_ceyesgs_slot;		/* ceyesgs.c: Color ComputerEyes GS */
 extern char	*g_ceyes2_picture;	/* ceyes2.c: "" = the camera */
 extern int	g_pctransporter_slot;	/* pctransporter.c */
 void		pctransporter_attach(int slot);
@@ -41,7 +42,7 @@ extern int	g_mb_sc01;
 
 typedef struct {
 	const char	*name;		/* what the slot is for */
-	const char	*labels[5];
+	const char	*labels[6];
 	int		n;		/* number of choices, 0 = fixed */
 	unsigned	enabled;	/* bit i: choice i selectable */
 	const char	*fixed;		/* text for fixed slots */
@@ -50,7 +51,7 @@ typedef struct {
 static const SlotDef g_slots[7] = {
 	{ "Printer Port", { "Idle", "Modem", "ImageWriter", "PostScript" }, 4, 15, NULL },
 	{ "Modem Port", { "Idle", "Modem", "FujiNet", NULL }, 3, 7, NULL },
-	{ "Video / Net", { "Empty", "Overlay", "Second Sight", "Uthernet II", "ComputerEyes/2" }, 5, 31, NULL },
+	{ "Video / Net", { "Empty", "Overlay", "Second Sight", "Uthernet II", "CE/2", "CE GS" }, 6, 63, NULL },
 	{ "Sound / Net", { "Empty", "Mockingboard", "Phasor", "Uthernet II", "PC Transporter" }, 5, 31, NULL },
 	{ "3.5\" Drives", { NULL, NULL, NULL, NULL }, 0, 0, "Built in (see Drives)" },
 	{ "5.25\" Drives", { NULL, NULL, NULL, NULL }, 0, 0, "Built in (see Drives)" },
@@ -74,7 +75,7 @@ slot_current(int i)
 			return 2;
 		}
 		return g_serial_cfg[1] == 1 ? 1 : (g_serial_cfg[1] == 0 ? 0 : -1);
-	case 2: return g_ceyes2_slot == 3 ? 4 :
+	case 2: return g_ceyesgs_slot == 3 ? 5 : g_ceyes2_slot == 3 ? 4 :
 			g_uthernet2_slot == 3 ? 3 : g_secondsight ? 2 :
 						(g_voc_enable ? 1 : 0);
 	case 3:	/* 1 Mockingboard, 2 Phasor (g_slot4_mockingboard), 3 Uthernet II,
@@ -154,6 +155,10 @@ apply(void)
 	if(!g_ceyes2_slot) {
 		ceyes2_reset();		/* out: no 1 MHz scan left on */
 	}
+	g_ceyesgs_slot = (g_pend[2] == 5) ? 3 : 0;
+	if(!g_ceyesgs_slot) {
+		ceyesgs_reset();
+	}
 	g_slot4_mockingboard = (g_pend[3] == 1 || g_pend[3] == 2) ? g_pend[3] : 0;
 	g_uthernet2_slot = (g_pend[2] == 3) ? 3 : (g_pend[3] == 3) ? 4 : 0;
 	g_pctransporter_slot = (g_pend[3] == 4) ? 4 : 0;
@@ -175,33 +180,37 @@ apply(void)
 	load_pending();
 }
 
-/* The picture chosen for ComputerEyes/2, instead of the camera */
+/* The picture chosen for the ComputerEyes cards, instead of the camera */
 static void
 ceyes2_picture_picked(const char *path)
 {
 	const char	*dot = strrchr(path, '.');
 
 	if(!dot || (strcasecmp(dot, ".png") && strcasecmp(dot, ".bmp"))) {
-		ui_message("ComputerEyes/2 takes a PNG or BMP picture");
+		ui_message("ComputerEyes takes a PNG or BMP picture");
 		return;
 	}
 	cfg_file_update_ptr(&g_ceyes2_picture, path, 1);
-	ui_message("ComputerEyes/2 scans this picture");
+	ui_message("ComputerEyes scans this picture");
 }
 
-/* Where ComputerEyes/2's picture comes from, for the status line */
+/* Where the ComputerEyes cards' picture comes from, for the status line */
 static void
 ceyes2_source(char *buf, int n)
 {
 	const char	*name;
 
+	/* CE/2 = ComputerEyes/2, CE GS = Color ComputerEyes GS */
+	const char	*card = g_pend[2] == 5 ? "Color ComputerEyes GS" :
+				g_pend[2] == 4 ? "ComputerEyes/2" : "ComputerEyes";
+
 	if(!g_ceyes2_picture || !g_ceyes2_picture[0]) {
-		snprintf(buf, n, "ComputerEyes/2: takes its picture from the camera");
+		snprintf(buf, n, "%s: takes its picture from the camera", card);
 		return;
 	}
 	name = strrchr(g_ceyes2_picture, '/');
 	name = name ? name + 1 : g_ceyes2_picture;
-	snprintf(buf, n, "ComputerEyes/2: scans the picture %.36s", name);
+	snprintf(buf, n, "%s: scans the picture %.30s", card, name);
 }
 
 /* The file chosen as the ROM of the High-Speed SCSI Card */
@@ -297,15 +306,15 @@ slots_draw(UiWindow *win, int cx, int cy)
 			g_mb_speech == 1 ? "One speech chip (SSI-263)" :
 						"Two speech chips (SSI-263)");
 	}
-	/* ComputerEyes/2: a picture file, or back to the camera; at once */
+	/* ComputerEyes cards: a picture file, or back to the camera; at once */
 	if(ui_button(win, cx, cy, 10 + 3 * (110 + 8), by, 84, 24,
 			(g_ceyes2_picture && g_ceyes2_picture[0]) ? "Camera" :
 							"Picture...", 1)) {
 		if(g_ceyes2_picture && g_ceyes2_picture[0]) {
 			cfg_file_update_ptr(&g_ceyes2_picture, "", 1);
-			ui_message("ComputerEyes/2 uses the camera");
+			ui_message("ComputerEyes uses the camera");
 		} else {
-			ui_file_browser_open("Choose a picture for ComputerEyes/2",
+			ui_file_browser_open("Choose a picture for ComputerEyes",
 							ceyes2_picture_picked);
 		}
 	}
@@ -333,7 +342,7 @@ ui_slots_toggle(void)
 	}
 	load_pending();
 	snprintf(g_slots_win.title, sizeof(g_slots_win.title), "Slots");
-	g_slots_win.w = 640;		/* five choices (ui_segment sizes them by their labels); at
+	g_slots_win.w = 640;		/* six choices (ui_segment sizes them by their labels); at
 				 * most 640, the width of the screen */
 	g_slots_win.h = UI_TITLE_H + 6 + 7 * ROW_H + 4 + 136 + 8 + 24 + 12;
 	g_rom_found = hsscsi_rom_found();

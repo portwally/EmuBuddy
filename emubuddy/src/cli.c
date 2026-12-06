@@ -95,7 +95,7 @@ usage(void)
 "  -hsscsirom <file>              ROM of the High-Speed SCSI Card (341-0803.bin or a zip)\n"
 "  -sc01rom <file>                ROM of the Votrax SC-01 speech chip (sc01a.bin or\n"
 "                                 MAME's votrax.zip; looked for next to the IIgs ROM)\n"
-"  -ceyes2pic <file>              a picture (PNG or BMP) for the ComputerEyes/2 instead\n"
+"  -ceyes2pic <file>              a picture (PNG or BMP) for the ComputerEyes cards instead\n"
 "                                 of the camera\n"
 "  -cgarom <file>                 the PC Transporter's CGA character ROM (MAME's cga.zip\n"
 "                                 or 5788005.u33; looked for next to the IIgs ROM)\n"
@@ -123,7 +123,7 @@ usage(void)
 "  -sl1  imagewriter | postscript | modem | none   printer port\n"
 "  -sl2  modem | imagewriter | fujinet | none   modem port; fujinet: the FujiNet as a card\n"
 "                                     of its own (the IIgs can start up from its disks)\n"
-"  -sl3  uthernet2 | voc | secondsight | ceyes2 | none\n"
+"  -sl3  uthernet2 | voc | secondsight | ceyes2 | ceyesgs | none\n"
 "  -sl4  mockingboard | phasor | uthernet2 | pctransporter | none\n"
 "  -mbspeech 0 | 1 | 2               speech chips (SSI-263) on the Mockingboard or Phasor\n"
 "                                     (default 1)\n"
@@ -245,22 +245,32 @@ slot_option(int slot, const char *card)
 			emit2("-g_voc_enable", "0");
 			emit2("-g_secondsight", "0");
 			emit2("-g_ceyes2_slot", "0");
+			emit2("-g_ceyesgs_slot", "0");
 		} else if(is(card, "voc")) {
 			emit2("-g_voc_enable", "1");
 			emit2("-g_secondsight", "0");
 			emit2("-g_ceyes2_slot", "0");
+			emit2("-g_ceyesgs_slot", "0");
 		} else if(is(card, "secondsight") || is(card, "ss")) {
 			emit2("-g_secondsight", "1");
 			emit2("-g_voc_enable", "0");
 			emit2("-g_ceyes2_slot", "0");
+			emit2("-g_ceyesgs_slot", "0");
 		} else if(is(card, "ceyes2") || is(card, "computereyes")) {
 			emit2("-g_ceyes2_slot", "3");
+			emit2("-g_ceyesgs_slot", "0");
+			emit2("-g_voc_enable", "0");
+			emit2("-g_secondsight", "0");
+		} else if(is(card, "ceyesgs") || is(card, "colorcomputereyes")) {
+			emit2("-g_ceyesgs_slot", "3");
+			emit2("-g_ceyes2_slot", "0");
 			emit2("-g_voc_enable", "0");
 			emit2("-g_secondsight", "0");
 		} else if(is(card, "none") || is(card, "")) {
 			emit2("-g_voc_enable", "0");
 			emit2("-g_secondsight", "0");
 			emit2("-g_ceyes2_slot", "0");
+			emit2("-g_ceyesgs_slot", "0");
 		} else {
 			break;
 		}

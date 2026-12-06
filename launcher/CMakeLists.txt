@@ -101,10 +101,10 @@ if(APPLE)
         INSTALL_RPATH "@executable_path/../Frameworks")
     # Re-sign after the icon went into the bundle (see EmuBuddy's CMakeLists).
     # EmuBuddy runs as the Launcher's child, so macOS asks about the camera
-    # (ComputerEyes/2) on the Launcher's behalf: it needs the text too.
+    # (ComputerEyes cards) on the Launcher's behalf: it needs the text too.
     add_custom_command(TARGET emubuddy-launcher POST_BUILD
         COMMAND plutil -replace NSCameraUsageDescription -string
-            "EmuBuddy's ComputerEyes/2 card takes its picture from the camera, so the Apple IIgs can digitize it."
+            "EmuBuddy's ComputerEyes cards take their picture from the camera, so the Apple IIgs can digitize it."
             "$<TARGET_BUNDLE_DIR:emubuddy-launcher>/Contents/Info.plist"
         COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:emubuddy-launcher>/EmuBuddy Launcher.d"
         COMMAND codesign --force --sign "$<IF:$<BOOL:${EMUBUDDY_SIGN_IDENTITY}>,${EMUBUDDY_SIGN_IDENTITY},->" "$<TARGET_BUNDLE_DIR:emubuddy-launcher>"

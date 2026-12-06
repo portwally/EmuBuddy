@@ -156,7 +156,7 @@ The same convention is used everywhere, so a file can travel in both directions 
 |---|---|
 | 1 Printer port | Idle, Modem, ImageWriter (a printer), PostScript (a PostScript printer) |
 | 2 Modem port | Idle, Modem (a virtual modem for telnet and BBS programs) |
-| 3 | Empty, Video Overlay Card, Second Sight VGA card, Uthernet II, ComputerEyes/2 |
+| 3 | Empty, Video Overlay Card, Second Sight VGA card, Uthernet II, ComputerEyes/2, Color ComputerEyes GS |
 | 4 | Empty, Mockingboard, Phasor, Uthernet II, PC Transporter |
 | 5, 6 | The built-in disk drives (see Drives) |
 | 7 | Empty, Hard Disk Card (seven hard disks), High-Speed SCSI Card |

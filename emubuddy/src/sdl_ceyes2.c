@@ -1,10 +1,11 @@
-/* EmuBuddy: where the ComputerEyes/2 (ceyes2.c) gets its picture: the
- * computer's camera (SDL3's camera API), or a picture file (setting
- * "ComputerEyes/2 picture", -ceyes2pic) instead.
+/* EmuBuddy: where the ComputerEyes/2 (ceyes2.c) and the Color ComputerEyes
+ * GS (ceyesgs.c) get their picture: the computer's camera (SDL3's camera
+ * API), or a picture file (setting "ComputerEyes/2 picture", -ceyes2pic)
+ * instead.
  *
  * The camera is on only while the IIgs software uses the card (it reads or
  * writes the card's registers), and goes off 10 seconds after the last use.
- * Its newest frame is kept as a small grey picture, cropped to the 4:3 of a
+ * Its newest frame is kept as a small grey (or colour) picture, cropped to the 4:3 of a
  * video picture of the time; the card takes it when the software starts a
  * scan. If the camera has only just come on, the scan waits until it has
  * run for a second, as its first frames are dark (up to 4 seconds). */
@@ -17,11 +18,15 @@
 
 #define GW	280
 #define GH	193
+#define CW	320		/* Color ComputerEyes GS (ceyesgs.c) */
+#define CH	200
 
 extern int	g_ceyes2_slot;
 extern char	*g_ceyes2_picture;
 extern int	(*g_ceyes2_grab)(unsigned char *grey, int w, int h);
 extern int	g_ceyes2_used;
+extern int	g_ceyesgs_slot;
+extern int	(*g_ceyesgs_grab)(unsigned char *rgb, int w, int h);
 
 #define CAM_IDLE_MS	10000	/* camera off after this long unused */
 #define CAM_WAIT_MS	4000	/* a scan waits this long for a ready camera */
@@ -32,6 +37,7 @@ static int		g_cam_tried = 0;	/* opening failed or no camera */
 static int		g_cam_have = 0;		/* g_cam_grey holds a frame */
 static int		g_cam_said = 0;		/* told the user why not */
 static unsigned char	g_cam_grey[GW * GH];
+static unsigned char	g_cam_rgb[CW * CH * 3];	/* Color ComputerEyes GS */
 static int		g_cam_frames = 0;
 static Uint64		g_cam_last_use = 0;
 static Uint64		g_cam_first = 0;	/* when its first frame came */
@@ -39,9 +45,9 @@ static Uint64		g_cam_first = 0;	/* when its first frame came */
 static void	cam_open(void);
 static void	cam_take_frames(void);
 
-/* RGBA32 surface -> grey GW x GH, the middle 4:3 of it */
+/* Any surface -> w x h RGB (3 bytes a pixel), the middle 4:3 of it */
 static void
-grey_from_surface(SDL_Surface *s, unsigned char *grey)
+rgb_from_surface(SDL_Surface *s, unsigned char *rgb, int w, int h)
 {
 	SDL_Surface	*rgba = s;
 	int		cw, ch, cx, cy, x, y;
@@ -61,19 +67,33 @@ grey_from_surface(SDL_Surface *s, unsigned char *grey)
 	}
 	cx = (rgba->w - cw) / 2;
 	cy = (rgba->h - ch) / 2;
-	for(y = 0; y < GH; y++) {
+	for(y = 0; y < h; y++) {
 		const unsigned char *row = (const unsigned char *)rgba->pixels +
-			(size_t)(cy + (y * ch + ch / 2) / GH) * rgba->pitch;
+			(size_t)(cy + (y * ch + ch / 2) / h) * rgba->pitch;
 
-		for(x = 0; x < GW; x++) {
-			const unsigned char *p = row + (size_t)(cx + (x * cw + cw / 2) / GW) * 4;
+		for(x = 0; x < w; x++) {
+			const unsigned char *p = row + (size_t)(cx + (x * cw + cw / 2) / w) * 4;
 
-			grey[y * GW + x] = (unsigned char)((2126 * p[0] + 7152 * p[1] +
-							722 * p[2]) / 10000);
+			memcpy(rgb + (y * w + x) * 3, p, 3);
 		}
 	}
 	if(rgba != s) {
 		SDL_DestroySurface(rgba);
+	}
+}
+
+/* Any surface -> grey GW x GH */
+static void
+grey_from_surface(SDL_Surface *s, unsigned char *grey)
+{
+	static unsigned char	rgb[GW * GH * 3];
+	int			i;
+
+	rgb_from_surface(s, rgb, GW, GH);
+	for(i = 0; i < GW * GH; i++) {
+		const unsigned char *p = rgb + i * 3;
+
+		grey[i] = (unsigned char)((2126 * p[0] + 7152 * p[1] + 722 * p[2]) / 10000);
 	}
 }
 
@@ -91,18 +111,12 @@ picture_grab(unsigned char *grey)
 	return 1;
 }
 
-/* g_ceyes2_grab: the card takes a picture */
+/* A card takes a picture from the camera: if the camera has only just come
+ * on, wait until it is ready. Returns 1 if there is a frame. */
 static int
-ceyes2_host_grab(unsigned char *grey, int w, int h)
+cam_ready(const char *card)
 {
-	if(w != GW || h != GH) {
-		return 0;
-	}
-	if(g_ceyes2_picture && g_ceyes2_picture[0]) {
-		return picture_grab(grey);
-	}
 	if(!g_cam_have) {
-		/* the camera has only just come on: wait until it is ready */
 		Uint64	until = SDL_GetTicks() + CAM_WAIT_MS;
 
 		g_cam_last_use = SDL_GetTicks();
@@ -118,17 +132,58 @@ ceyes2_host_grab(unsigned char *grey, int w, int h)
 		}
 	}
 	if(getenv("EMUBUDDY_CEYESLOG")) {
-		printf("ceyes2: %s\n", g_cam_have ? "camera picture" :
-				"no camera picture yet: the grey test ramp");
+		printf("%s: %s\n", card, g_cam_have ? "camera picture" :
+				"no camera picture yet: the test picture");
 	}
-	if(!g_cam_have) {
-		if(!g_cam_said) {
-			ui_message("ComputerEyes/2: no camera picture");
-			g_cam_said = 1;
-		}
+	if(!g_cam_have && !g_cam_said) {
+		char	msg[80];
+
+		snprintf(msg, sizeof(msg), "%s: no camera picture", card);
+		ui_message(msg);
+		g_cam_said = 1;
+	}
+	return g_cam_have;
+}
+
+/* g_ceyes2_grab: the ComputerEyes/2 takes a picture */
+static int
+ceyes2_host_grab(unsigned char *grey, int w, int h)
+{
+	if(w != GW || h != GH) {
+		return 0;
+	}
+	if(g_ceyes2_picture && g_ceyes2_picture[0]) {
+		return picture_grab(grey);
+	}
+	if(!cam_ready("ComputerEyes/2")) {
 		return 0;
 	}
 	memcpy(grey, g_cam_grey, sizeof(g_cam_grey));
+	return 1;
+}
+
+/* g_ceyesgs_grab: the Color ComputerEyes GS takes a picture */
+static int
+ceyesgs_host_grab(unsigned char *rgb, int w, int h)
+{
+	if(w != CW || h != CH) {
+		return 0;
+	}
+	if(g_ceyes2_picture && g_ceyes2_picture[0]) {
+		SDL_Surface	*s = SDL_LoadSurface(g_ceyes2_picture);
+
+		if(!s) {
+			ui_message("ComputerEyes: can't read the picture");
+			return 0;
+		}
+		rgb_from_surface(s, rgb, CW, CH);
+		SDL_DestroySurface(s);
+		return 1;
+	}
+	if(!cam_ready("Color ComputerEyes")) {
+		return 0;
+	}
+	memcpy(rgb, g_cam_rgb, sizeof(g_cam_rgb));
 	return 1;
 }
 
@@ -192,7 +247,9 @@ cam_take_frames(void)
 			g_cam_first = SDL_GetTicks();
 		}
 		if((g_cam_frames++ & 3) == 0 || !g_cam_have) {
-			grey_from_surface(last, g_cam_grey);	/* ~ 15 times a second */
+			/* ~ 15 times a second, for either card */
+			rgb_from_surface(last, g_cam_rgb, CW, CH);
+			grey_from_surface(last, g_cam_grey);
 			/* ready once the camera has set its exposure */
 			g_cam_have = SDL_GetTicks() - g_cam_first >= CAM_WARM_MS;
 		}
@@ -209,12 +266,15 @@ ceyes2_host_poll(void)
 	Uint64		now = SDL_GetTicks();
 	int		used;
 
+	int		slot = g_ceyes2_slot || g_ceyesgs_slot;
+
 	g_ceyes2_grab = ceyes2_host_grab;
+	g_ceyesgs_grab = ceyesgs_host_grab;
 	if(g_ceyes2_used) {
 		g_ceyes2_used = 0;
 		g_cam_last_use = now;
 	}
-	used = g_ceyes2_slot && g_cam_last_use && now - g_cam_last_use <= CAM_IDLE_MS;
+	used = slot && g_cam_last_use && now - g_cam_last_use <= CAM_IDLE_MS;
 	if(used != was_used) {
 		was_used = used;
 		if(getenv("EMUBUDDY_CEYESLOG")) {
@@ -222,7 +282,7 @@ ceyes2_host_poll(void)
 							"unused (camera off)");
 		}
 	}
-	if(!g_ceyes2_slot || (g_ceyes2_picture && g_ceyes2_picture[0]) ||
+	if(!slot || (g_ceyes2_picture && g_ceyes2_picture[0]) ||
 			!g_cam_last_use || now - g_cam_last_use > CAM_IDLE_MS) {
 		if(g_cam) {
 			cam_close();

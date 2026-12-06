@@ -70,6 +70,7 @@ word32	g_c06f_val = 0;
 extern int g_slot4_mockingboard;
 extern int g_uthernet2_slot;
 extern int g_ceyes2_slot;
+extern int g_ceyesgs_slot;
 extern int g_secondsight;
 int uthernet2_read(int reg);
 void uthernet2_write(int reg, int val);
@@ -1096,6 +1097,9 @@ io_read(word32 loc, dword64 *cyc_ptr)
 	if(g_ceyes2_slot && ((loc & 0xff0) == (0x80 + (g_ceyes2_slot << 4)))) {
 		return ceyes2_read(loc & 0xf, *cyc_ptr);	// ComputerEyes/2
 	}
+	if(g_ceyesgs_slot && ((loc & 0xff0) == (0x80 + (g_ceyesgs_slot << 4)))) {
+		return ceyesgs_read(loc & 0xf, *cyc_ptr);	// Color ComputerEyes GS
+	}
 	if(g_uthernet2_slot && ((loc & 0xff0) == (0x80 + (g_uthernet2_slot << 4))) &&
 			!(g_uthernet2_slot == 4 && g_slot4_mockingboard == 2)) {
 		return uthernet2_read(loc & 0xf);	// Uthernet II card
@@ -1605,6 +1609,10 @@ io_write(word32 loc, word32 val, dword64 *cyc_ptr)
 
 	if(g_ceyes2_slot && ((loc & 0xff0) == (0x80 + (g_ceyes2_slot << 4)))) {
 		ceyes2_write(loc & 0xf, val & 0xff);	// ComputerEyes/2
+		return;
+	}
+	if(g_ceyesgs_slot && ((loc & 0xff0) == (0x80 + (g_ceyesgs_slot << 4)))) {
+		ceyesgs_write(loc & 0xf, val & 0xff);	// Color ComputerEyes GS
 		return;
 	}
 	if(g_uthernet2_slot && ((loc & 0xff0) == (0x80 + (g_uthernet2_slot << 4))) &&
