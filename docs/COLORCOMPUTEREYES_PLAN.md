@@ -59,7 +59,7 @@ How `EYES` captures (from the disassembly's notes; `capture_rgb` and the routine
 | 1 ✅ | **The card**, `ceyesgs.c`: the two registers, SENSE, blanking from the beam, the sweep (frames since reset), channel select, the 6-bit sample of the picture file at (column, beam line). Slots window and CLI. | Headless: `EYES` finds the card and a video signal, Capture Color scans a test picture (colour bars, a gradient, a circle) and a photo into Super Hi-Res, in both fast and normal mode; the colours, the edges and the shape are right. Capture B/W gives grey. |
 | 2 ✅ | **The camera** for this card: colour frames from `sdl_ceyes2.c`. | In a real window, `EYES` takes a colour photo from the Mac's camera. |
 | 3 | **Preview**: View Video Input shows the live camera in the window (both cards). | Aiming works. |
-| 4 | **Manual, README, homepage**: a section next to the ComputerEyes/2 one, the software's source, the credit. | Manual PDF rebuilt. |
+| 4 (manual, README ✅; homepage open) | **Manual, README, homepage**: a section next to the ComputerEyes/2 one, the software's source, the credit. | Manual PDF rebuilt. |
 
 ## 5. Risks and open points
 

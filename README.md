@@ -185,6 +185,12 @@ only while a program uses the card; the IIgs runs at 1 MHz during a scan, as the
 Digital Vision's own capture routines from the ComputerEyes/2 demonstration disk; the full ComputerEyes/2 program has
 not been found. No card ROM is needed.
 
+**Color ComputerEyes GS** (slot 3, **CE GS** in the Slots window) is Digital Vision's colour video digitizer of 1989
+for the IIgs: a 320×200 Super Hi-Res colour picture in about six seconds. The picture comes from the camera or a
+picture file, as for the ComputerEyes/2. Tested with Digital Vision's own GS/OS program, ComputerEyes 3.12 (`EYES`, on
+"Computer Eyes Disk.po" in the Apple II Documentation Project), in colour and grey, normal and slow, with a Mac's
+camera, at any IIgs speed. No card ROM is needed.
+
 **Mockingboard and Phasor** (slot 4) are the sound cards of Apple II games and music programs. The Mockingboard has two
 sound chips (AY-3-8913) and sockets for the SSI-263 speech chip, so programs written for it can talk. Applied
 Engineering's Phasor has four sound chips and plays Mockingboard programs too. **Speech:** in the Slots window (None,
@@ -469,6 +475,8 @@ License, version 3** (see [LICENSE](LICENSE)).
   floppy controller is a port of the ISM in MAME's `swim1.cpp` by Olivier Galibert; all BSD-3-Clause.
 - The **ComputerEyes/2** video digitizer is a port of MAME's `computereyes2.cpp` by R. Belmont (BSD-3-Clause),
   changed to follow Digital Vision's own capture code.
+- The **Color ComputerEyes GS** is EmuBuddy's own, written from markadev's description of the card and of the
+  ComputerEyes program (https://github.com/markadev/AppleII-RevEng); no code was copied.
 - The **Shaston** font used for the menus and windows is the IIgs system font.
 - **SDL3** for windows, input and sound, and **libslirp** for the virtual network.
 - **Ghostscript** and **FFmpeg** are separate programs that EmuBuddy calls when you print PostScript or record
