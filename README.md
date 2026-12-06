@@ -156,7 +156,7 @@ The same convention is used everywhere, so a file can travel in both directions 
 |---|---|
 | 1 Printer port | Idle, Modem, ImageWriter (a printer), PostScript (a PostScript printer) |
 | 2 Modem port | Idle, Modem (a virtual modem for telnet and BBS programs) |
-| 3 | Empty, Video Overlay Card, Second Sight VGA card, Uthernet II |
+| 3 | Empty, Video Overlay Card, Second Sight VGA card, Uthernet II, ComputerEyes/2 |
 | 4 | Empty, Mockingboard, Phasor, Uthernet II, PC Transporter |
 | 5, 6 | The built-in disk drives (see Drives) |
 | 7 | Empty, Hard Disk Card (seven hard disks), High-Speed SCSI Card |
@@ -177,6 +177,13 @@ mixing (genlock, overlay) is not emulated. It comes from KEGS; no card ROM is ne
 window shows the card's picture (up to 640×480 in 256 or 32,768 colours, and 40- or 80-column text) instead of the
 IIgs's, as a monitor on the card would. Programs for it are few: Brutal Deluxe's *The Return of Cogito* and the image
 viewers made for the card. No card ROM is needed. New; the manual says what works.
+
+**ComputerEyes/2** (slot 3) is Digital Vision's video digitizer of 1986: the Apple II scans a picture from a video
+camera, column by column, into hi-res in black and white or 8 grey levels. In EmuBuddy the picture comes from your
+computer's **camera**, or from a PNG or BMP file (**Picture...** in the Slots window, `-ceyes2pic`). The camera is on
+only while a program uses the card; the IIgs runs at 1 MHz during a scan, as the card's software needs. Tested with
+Digital Vision's own capture routines from the ComputerEyes/2 demonstration disk; the full ComputerEyes/2 program has
+not been found. No card ROM is needed.
 
 **Mockingboard and Phasor** (slot 4) are the sound cards of Apple II games and music programs. The Mockingboard has two
 sound chips (AY-3-8913) and sockets for the SSI-263 speech chip, so programs written for it can talk. Applied

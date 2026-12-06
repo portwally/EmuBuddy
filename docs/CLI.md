@@ -33,7 +33,8 @@ Images: `.po .hdv .2mg .dsk .do .woz .dc .shk .sdk` and more.
 |---|---|
 | `-sl1 <card>` | `imagewriter`, `postscript` (also `laserwriter`), `modem`, `none` (printer port) |
 | `-sl2 <card>` | `modem`, `imagewriter`, `postscript`, `fujinet` (the FujiNet as a card of its own: the IIgs can start up from it, and it works next to the High-Speed SCSI Card), `none` (modem port) |
-| `-sl3 <card>` | `uthernet2`, `voc` (Video Overlay Card), `secondsight` (Second Sight VGA card), `none` |
+| `-sl3 <card>` | `uthernet2`, `voc` (Video Overlay Card), `secondsight` (Second Sight VGA card), `ceyes2` (ComputerEyes/2 video digitizer; `computereyes` means the same), `none` |
+| `-ceyes2pic <file>` | a PNG or BMP picture that ComputerEyes/2 scans instead of the camera |
 | `-sl4 <card>` | `mockingboard`, `phasor` (Applied Engineering's Phasor: four sound chips), `uthernet2`, `pctransporter` (Applied Engineering's PC Transporter, an IBM PC on a card; see `-cgarom` and `-pcflop1`), `none` |
 | `-mbspeech <n>` | speech chips (SSI-263) on the Mockingboard or Phasor: `0`, `1` (default) or `2` |
 | `-sc01rom <file>` | ROM of the Votrax SC-01 speech chip (`sc01a.bin`, or MAME's `votrax.zip`) |

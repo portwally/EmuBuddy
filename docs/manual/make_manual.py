@@ -111,6 +111,8 @@ INDEX = [
     ("shared folders", ["shared folder", "Shared folder"]),
     ("interlaced Super Hi-Res", ["interlaced Super Hi-Res"]),
     ("Second Sight VGA card", ["Second Sight"]),
+    ("ComputerEyes/2", ["ComputerEyes"]),
+    ("camera", ["camera"]),
     ("AppleSqueezer", ["AppleSqueezer"]),
     ("ShrinkIt archives", ["ShrinkIt"]),
     ("skins", ["skin"]),
