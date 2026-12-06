@@ -81,6 +81,7 @@ documentation.
 | **Video Overlay Card, the rest** | genlock, overlay, dissolve | nothing useful without a video source | small | not worth it |
 | **VidHD** | modern HDMI card with extra wide modes | programs using VidHD's "SHR+" modes | medium–large | needs its register description from its maker |
 | **PC Transporter** (Applied Engineering) | a PC-XT (NEC V30, 768 KB, CGA) on a card | MS-DOS and PC programs on the IIgs | large | MAME's card (BSD-3) runs DOS and Windows 3.0 since 2026-09; plan: `docs/PCTRANSPORTER_PLAN.md`; done 2026-11-28 |
+| **ComputerEyes/2** (Digital Vision) | video digitizer: grey photos from a camera | the IIgs takes photos with the computer's camera | medium | MAME's card (BSD-3), SDL3 camera; plan: `docs/COMPUTEREYES_PLAN.md` |
 | **CoGS** | open item from the FujiNet work | — | — | ask its author first (see `docs/FUJINET_PLAN.md`) |
 
 Not useful in an emulator: clock cards (the IIgs has a clock), Super Serial Card (the IIgs has two serial ports), Disk

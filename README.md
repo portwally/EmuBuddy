@@ -460,6 +460,8 @@ License, version 3** (see [LICENSE](LICENSE)).
 - The **PC Transporter** is a port of MAME's `pc_xporter.cpp` by R. Belmont, from Peter Ferrie's reverse engineering
   of the card. Its **NEC V30** is MAME's NEC core by Bryan McPhail and others (`emubuddy/src/v30/`), and the TransDrive
   floppy controller is a port of the ISM in MAME's `swim1.cpp` by Olivier Galibert; all BSD-3-Clause.
+- The **ComputerEyes/2** video digitizer is a port of MAME's `computereyes2.cpp` by R. Belmont (BSD-3-Clause),
+  changed to follow Digital Vision's own capture code.
 - The **Shaston** font used for the menus and windows is the IIgs system font.
 - **SDL3** for windows, input and sound, and **libslirp** for the virtual network.
 - **Ghostscript** and **FFmpeg** are separate programs that EmuBuddy calls when you print PostScript or record

@@ -922,6 +922,11 @@ int mbspeech_sc01_rom_found(void);
 void mbspeech_set_rom_dir(const char *iigs_rom);
 void mbspeech_card_mode(dword64 dfcyc);
 
+/* ceyes2.c */
+void ceyes2_reset(void);
+word32 ceyes2_read(int reg, dword64 dfcyc);
+void ceyes2_write(int reg, int val);
+
 /* secondsight.c */
 word32 secondsight_devsel_read(word32 loc, dword64 dfcyc);
 void secondsight_devsel_write(word32 loc, word32 val, dword64 dfcyc);

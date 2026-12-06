@@ -67,6 +67,7 @@ extern int g_invert_paddles;
 extern int g_joystick_swap_buttons;
 extern int g_voc_enable;
 extern int g_secondsight;
+extern int g_ceyes2_slot;
 extern int g_mb_speech;
 extern int g_mb_sc01;		/* mbspeech.c: the Votrax SC-01 */
 extern char *g_sc01_rom;
@@ -191,6 +192,7 @@ int	g_uthernet2_slot = 4;		/* slot of the Uthernet II card, 0 = none */
 extern int g_pctransporter_slot;	/* pctransporter.c: its slot, 0 = none */
 void	pctransporter_attach(int slot);
 void	pctransporter_set_rom_dir(const char *iigs_rom);
+extern char *g_ceyes2_picture;	/* ceyes2.c: picture instead of the camera */
 extern char *g_pct_cga_rom;		/* pctransporter.c: the CGA ROM file */
 extern char *g_pct_flop1, *g_pct_flop2;	/* pctransporter.c: TransDrive disks */
 extern int g_pct_show_pc;		/* pctransporter.c: show the PC screen */
@@ -404,6 +406,7 @@ Cfg_menu g_cfg_video_menu[] = {
 { "GSplus Display Effects (SDL)", g_cfg_sdl_video_menu, 0, 0, CFGTYPE_SUBMENU },
 { "Enable VOC,0,Disabled,1,Enabled", KNMP(g_voc_enable), CFGTYPE_INT },
 { "Second Sight VGA card,0,Disabled,1,Enabled", KNMP(g_secondsight), CFGTYPE_INT },
+{ "ComputerEyes/2 slot,0,None,3,Slot 3", KNMP(g_ceyes2_slot), CFGTYPE_INT },
 { "Default Main Window width", KNMP(g_mainwin_width), CFGTYPE_INT },
 { "Default Main Window height", KNMP(g_mainwin_height), CFGTYPE_INT },
 { "Main Window X position", KNMP(g_mainwin_xpos), CFGTYPE_INT },
@@ -489,6 +492,7 @@ Cfg_menu g_cfg_main_menu[] = {
 { "PC Transporter slot,0,None,4,Slot 4", KNMP(g_pctransporter_slot),
 		CFGTYPE_INT },
 { "PC Transporter CGA ROM", KNMP(g_pct_cga_rom), CFGTYPE_STR },
+{ "ComputerEyes/2 picture", KNMP(g_ceyes2_picture), CFGTYPE_STR },
 { "PC Transporter TransDrive 1 (5.25\")", KNMP(g_pct_flop1), CFGTYPE_STR },
 { "PC Transporter TransDrive 2 (3.5\")", KNMP(g_pct_flop2), CFGTYPE_STR },
 { "PC Transporter screen,0,IIgs,1,PC while it runs", KNMP(g_pct_show_pc),

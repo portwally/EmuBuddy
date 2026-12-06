@@ -67,6 +67,7 @@ extern word32 table16[];
 extern byte doc_ram[];
 
 extern int g_iwm_motor_on;
+extern int g_ceyes2_scanning, g_ceyes2_slot;
 extern int g_fast_disk_emul;
 extern int g_slow_525_emul_wr;
 extern int g_config_control_panel;
@@ -1224,6 +1225,9 @@ run_a2_one_vbl()
 		zip_follow_cps = ((g_zipgs_reg_c059 & 0x8) != 0);
 		zip_speed_0tof_new = g_zipgs_reg_c05a & 0xf0;
 		fast = (g_c036_val_speed & 0x80) || (zip_en && !zip_follow_cps);
+		if(g_ceyes2_scanning && g_ceyes2_slot) {
+			fast = 0;	/* ComputerEyes/2 scans at 1 MHz */
+		}
 
 		if(zip_speed_0tof_new != zip_speed_0tof) {
 			zip_speed_0tof = zip_speed_0tof_new;

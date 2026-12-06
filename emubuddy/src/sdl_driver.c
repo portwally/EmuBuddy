@@ -85,6 +85,9 @@ typedef struct {
 	int		pixels_per_line;	/* stride of data[]       (pixels) */
 } Window_info;
 
+void	ceyes2_host_poll(void);
+void	ceyes2_host_event(const SDL_Event *ev);
+
 static Window_info g_mainwin_info;
 
 /* Window/display options, defined in config.c and settable via the command line
@@ -1410,8 +1413,13 @@ sdl_poll_events(void)
 	sdl_update_cursor_visibility();
 	sdl_update_capture(win);
 	sdl_drain_key_queue(win);
+	ceyes2_host_poll();
 
 	while(SDL_PollEvent(&ev)) {
+		if(ev.type >= SDL_EVENT_CAMERA_DEVICE_ADDED &&
+				ev.type <= SDL_EVENT_CAMERA_DEVICE_DENIED) {
+			ceyes2_host_event(&ev);
+		}
 		if(ev.type == SDL_EVENT_DROP_BEGIN || ev.type == SDL_EVENT_DROP_FILE ||
 				ev.type == SDL_EVENT_DROP_COMPLETE ||
 				ev.type == SDL_EVENT_DROP_TEXT) {

@@ -16,6 +16,7 @@ extern int	g_slot4_mockingboard;
 extern int	g_mb_speech;		/* mbspeech.c: speech chips 0-2 */
 extern int	g_slot7_scsi;
 extern int	g_uthernet2_slot;
+extern int	g_ceyes2_slot;
 extern int	g_pctransporter_slot;	/* pctransporter.c */
 void		pctransporter_attach(int slot);
 extern int	g_config_kegs_update_needed;
@@ -47,7 +48,7 @@ typedef struct {
 static const SlotDef g_slots[7] = {
 	{ "Printer Port", { "Idle", "Modem", "ImageWriter", "PostScript" }, 4, 15, NULL },
 	{ "Modem Port", { "Idle", "Modem", "FujiNet", NULL }, 3, 7, NULL },
-	{ "Video / Net", { "Empty", "Overlay", "Second Sight", "Uthernet II" }, 4, 15, NULL },
+	{ "Video / Net", { "Empty", "Overlay", "Second Sight", "Uthernet II", "ComputerEyes/2" }, 5, 31, NULL },
 	{ "Sound / Net", { "Empty", "Mockingboard", "Phasor", "Uthernet II", "PC Transporter" }, 5, 31, NULL },
 	{ "3.5\" Drives", { NULL, NULL, NULL, NULL }, 0, 0, "Built in (see Drives)" },
 	{ "5.25\" Drives", { NULL, NULL, NULL, NULL }, 0, 0, "Built in (see Drives)" },
@@ -71,7 +72,8 @@ slot_current(int i)
 			return 2;
 		}
 		return g_serial_cfg[1] == 1 ? 1 : (g_serial_cfg[1] == 0 ? 0 : -1);
-	case 2: return g_uthernet2_slot == 3 ? 3 : g_secondsight ? 2 :
+	case 2: return g_ceyes2_slot == 3 ? 4 :
+			g_uthernet2_slot == 3 ? 3 : g_secondsight ? 2 :
 						(g_voc_enable ? 1 : 0);
 	case 3:	/* 1 Mockingboard, 2 Phasor (g_slot4_mockingboard), 3 Uthernet II,
 		 * 4 PC Transporter */
@@ -146,6 +148,10 @@ apply(void)
 	}
 	g_voc_enable = g_pend[2] == 1;
 	g_secondsight = g_pend[2] == 2;
+	g_ceyes2_slot = (g_pend[2] == 4) ? 3 : 0;
+	if(!g_ceyes2_slot) {
+		ceyes2_reset();		/* out: no 1 MHz scan left on */
+	}
 	g_slot4_mockingboard = (g_pend[3] == 1 || g_pend[3] == 2) ? g_pend[3] : 0;
 	g_uthernet2_slot = (g_pend[2] == 3) ? 3 : (g_pend[3] == 3) ? 4 : 0;
 	g_pctransporter_slot = (g_pend[3] == 4) ? 4 : 0;
