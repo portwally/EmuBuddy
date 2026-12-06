@@ -20,6 +20,8 @@
 #define GH	193
 #define CW	320		/* Color ComputerEyes GS (ceyesgs.c) */
 #define CH	200
+#define PW	640		/* the preview: 4:3 for the window */
+#define PH	480
 
 extern int	g_ceyes2_slot;
 extern char	*g_ceyes2_picture;
@@ -27,6 +29,8 @@ extern int	(*g_ceyes2_grab)(unsigned char *grey, int w, int h);
 extern int	g_ceyes2_used;
 extern int	g_ceyesgs_slot;
 extern int	(*g_ceyesgs_grab)(unsigned char *rgb, int w, int h);
+int		ceyes2_preview(void);	/* the cards' monitor switch is on */
+int		ceyesgs_preview(void);
 
 #define CAM_IDLE_MS	10000	/* camera off after this long unused */
 #define CAM_WAIT_MS	4000	/* a scan waits this long for a ready camera */
@@ -38,6 +42,10 @@ static int		g_cam_have = 0;		/* g_cam_grey holds a frame */
 static int		g_cam_said = 0;		/* told the user why not */
 static unsigned char	g_cam_grey[GW * GH];
 static unsigned char	g_cam_rgb[CW * CH * 3];	/* Color ComputerEyes GS */
+static unsigned char	g_prev_rgb[PW * PH * 3];
+static Uint32		g_prev_pix[PW * PH];	/* the preview, ARGB */
+static int		g_prev_new = 0;		/* g_prev_pix changed */
+static char		g_prev_file[1024];	/* picture in g_prev_pix */
 static int		g_cam_frames = 0;
 static Uint64		g_cam_last_use = 0;
 static Uint64		g_cam_first = 0;	/* when its first frame came */
@@ -253,6 +261,19 @@ cam_take_frames(void)
 			/* ready once the camera has set its exposure */
 			g_cam_have = SDL_GetTicks() - g_cam_first >= CAM_WARM_MS;
 		}
+		if(ceyes2_preview() || ceyesgs_preview()) {
+			/* the live picture for the window, every frame */
+			int	i;
+
+			rgb_from_surface(last, g_prev_rgb, PW, PH);
+			for(i = 0; i < PW * PH; i++) {
+				const unsigned char *p = g_prev_rgb + i * 3;
+
+				g_prev_pix[i] = 0xff000000u | (p[0] << 16) | (p[1] << 8) | p[2];
+			}
+			g_prev_new = 1;
+			g_prev_file[0] = 0;
+		}
 		SDL_ReleaseCameraFrame(g_cam, last);
 	}
 }
@@ -267,6 +288,10 @@ ceyes2_host_poll(void)
 	int		used;
 
 	int		slot = g_ceyes2_slot || g_ceyesgs_slot;
+
+	if(ceyes2_preview() || ceyesgs_preview()) {
+		g_ceyes2_used = 1;	/* the camera stays on while it is shown */
+	}
 
 	g_ceyes2_grab = ceyes2_host_grab;
 	g_ceyesgs_grab = ceyesgs_host_grab;
@@ -310,4 +335,47 @@ ceyes2_host_event(const SDL_Event *ev)
 	} else if(ev->type == SDL_EVENT_CAMERA_DEVICE_APPROVED) {
 		ui_message("ComputerEyes/2: camera ready");
 	}
+}
+
+/* The cards' monitor output: while a program switches it on (EYES's View
+ * Video Input, the ComputerEyes/2's monitor relay), the window shows the
+ * camera's live picture, or the picture file, as a monitor on the card would
+ * (sdl_driver.c draws it like the Second Sight's picture). */
+int
+ceyes_preview_picture(Uint32 **pix, int *w, int *h, Uint32 *border, int *changed)
+{
+	if(!ceyes2_preview() && !ceyesgs_preview()) {
+		return 0;
+	}
+	if(g_ceyes2_picture && g_ceyes2_picture[0]) {
+		if(strcmp(g_prev_file, g_ceyes2_picture)) {
+			SDL_Surface	*s = SDL_LoadSurface(g_ceyes2_picture);
+			int		i;
+
+			memset(g_prev_rgb, 0, sizeof(g_prev_rgb));
+			if(s) {
+				rgb_from_surface(s, g_prev_rgb, PW, PH);
+				SDL_DestroySurface(s);
+			}
+			for(i = 0; i < PW * PH; i++) {
+				const unsigned char *p = g_prev_rgb + i * 3;
+
+				g_prev_pix[i] = 0xff000000u | (p[0] << 16) | (p[1] << 8) | p[2];
+			}
+			snprintf(g_prev_file, sizeof(g_prev_file), "%s", g_ceyes2_picture);
+			g_prev_new = 1;
+		}
+	} else if(g_prev_file[0]) {
+		/* back to the camera: black until its next frame */
+		memset(g_prev_pix, 0, sizeof(g_prev_pix));
+		g_prev_file[0] = 0;
+		g_prev_new = 1;
+	}
+	*pix = g_prev_pix;
+	*w = PW;
+	*h = PH;
+	*border = 0;
+	*changed = g_prev_new;
+	g_prev_new = 0;
+	return 1;
 }

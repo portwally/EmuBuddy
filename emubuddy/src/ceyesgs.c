@@ -57,6 +57,14 @@ cg_log(void)
 	return g_cg_log;
 }
 
+/* Bit 1: the camera's picture goes to the card's monitor output (EYES's
+ * View Video Input); EmuBuddy shows it in the window (sdl_ceyes2.c) */
+int
+ceyesgs_preview(void)
+{
+	return g_ceyesgs_slot && (g_cg_reg0 & 0x02);
+}
+
 void
 ceyesgs_reset(void)
 {

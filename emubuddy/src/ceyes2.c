@@ -67,6 +67,15 @@ ce_log(void)
 	return g_ce_log;
 }
 
+/* CER0 bit 6: the monitor relay puts the camera's picture on the monitor,
+ * for aiming. Only while the interface is off, so a scan never hides the
+ * screen; EmuBuddy shows it in the window (sdl_ceyes2.c) */
+int
+ceyes2_preview(void)
+{
+	return g_ceyes2_slot && (g_ce_cer0 & 0x40) && (g_ce_cer1 & 0x80);
+}
+
 void
 ceyes2_reset(void)
 {

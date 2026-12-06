@@ -2598,6 +2598,10 @@ static int		g_ss_tex_w = 0, g_ss_tex_h = 0;
  *  PC runs (pctransporter.c) */
 int	pctransporter_picture(word32 **pix, int *w, int *h, word32 *border,
 								int *changed);
+/* EmuBuddy: the ComputerEyes cards' monitor output, the live camera, while a
+ * program switches it on (sdl_ceyes2.c) */
+int	ceyes_preview_picture(word32 **pix, int *w, int *h, word32 *border,
+								int *changed);
 
 static int
 sdl_render_secondsight(Window_info *win, int w, int h)
@@ -2609,7 +2613,8 @@ sdl_render_secondsight(Window_info *win, int w, int h)
 	float		fw, fh;
 
 	g_ss_last_on = 0;
-	if(!pctransporter_picture(&pix, &pw, &ph, &border, &changed) &&
+	if(!ceyes_preview_picture(&pix, &pw, &ph, &border, &changed) &&
+		!pctransporter_picture(&pix, &pw, &ph, &border, &changed) &&
 		!secondsight_picture(&pix, &pw, &ph, &border, &changed)) {
 		return 0;
 	}

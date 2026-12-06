@@ -189,7 +189,8 @@ not been found. No card ROM is needed.
 for the IIgs: a 320×200 Super Hi-Res colour picture in about six seconds. The picture comes from the camera or a
 picture file, as for the ComputerEyes/2. Tested with Digital Vision's own GS/OS program, ComputerEyes 3.12 (`EYES`, on
 "Computer Eyes Disk.po" in the Apple II Documentation Project), in colour and grey, normal and slow, with a Mac's
-camera, at any IIgs speed. No card ROM is needed.
+camera, at any IIgs speed. **View Video Input** shows the camera live in the window for aiming. No card ROM is
+needed.
 
 **Mockingboard and Phasor** (slot 4) are the sound cards of Apple II games and music programs. The Mockingboard has two
 sound chips (AY-3-8913) and sockets for the SSI-263 speech chip, so programs written for it can talk. Applied

@@ -926,11 +926,13 @@ void mbspeech_card_mode(dword64 dfcyc);
 void ceyes2_reset(void);
 word32 ceyes2_read(int reg, dword64 dfcyc);
 void ceyes2_write(int reg, int val);
+int ceyes2_preview(void);
 
 /* ceyesgs.c */
 void ceyesgs_reset(void);
 word32 ceyesgs_read(int reg, dword64 dfcyc);
 void ceyesgs_write(int reg, int val);
+int ceyesgs_preview(void);
 
 /* secondsight.c */
 word32 secondsight_devsel_read(word32 loc, dword64 dfcyc);
