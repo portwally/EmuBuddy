@@ -57,7 +57,7 @@ How `EYES` captures (from the disassembly's notes; `capture_rgb` and the routine
 |---|---|---|
 | 0 ✅ | **`EYES` in EmuBuddy, without the card.** Done 2026-12-06, see section 6. Make a System 6 hard disk copy with the `COMPUTEREYES` folder (or start the 800 KB disk). Does it start, does its Configuration take slot 3, does it say "Cannot Find Card"? Read chapter 6 of the manual and the disassembly around `capture_rgb`, `wait_for_vsync` and `precise_delay` for: the frames skipped at the left, the top delay, the sweep in fast and normal mode, and what bit 3 (grey) changes. | We know how it is started and what the card must answer. |
 | 1 ✅ | **The card**, `ceyesgs.c`: the two registers, SENSE, blanking from the beam, the sweep (frames since reset), channel select, the 6-bit sample of the picture file at (column, beam line). Slots window and CLI. | Headless: `EYES` finds the card and a video signal, Capture Color scans a test picture (colour bars, a gradient, a circle) and a photo into Super Hi-Res, in both fast and normal mode; the colours, the edges and the shape are right. Capture B/W gives grey. |
-| 2 | **The camera** for this card: colour frames from `sdl_ceyes2.c`. | In a real window, `EYES` takes a colour photo from the Mac's camera. |
+| 2 ✅ | **The camera** for this card: colour frames from `sdl_ceyes2.c`. | In a real window, `EYES` takes a colour photo from the Mac's camera. |
 | 3 | **Preview**: View Video Input shows the live camera in the window (both cards). | Aiming works. |
 | 4 | **Manual, README, homepage**: a section next to the ComputerEyes/2 one, the software's source, the credit. | Manual PDF rebuilt. |
 
@@ -132,3 +132,10 @@ picture comes from; the Picture.../Camera button serves both. The Launcher's slo
 **A known difference:** the conversions are counted, so `EYES`'s left and top centring values (`left_blanking_width`,
 the top delay) do not move the picture as they would on a real card. The whole picture file (its middle 4:3) is always
 the scan.
+
+## 8. Phase 2 result (2026-12-06)
+
+In a real window (`build/EmuBuddy.app`, ZipGS 64 MHz, the user's own settings), `EYES` took a **colour photo from the
+Mac's camera**: the user confirmed "my camera picture in colour". The camera code needed nothing new beyond phase 1
+(both the grey and the colour picture are kept from each camera frame). The EYES test disk in the reference folder
+hangs at boot without an Uthernet II (its system starts the network); start it with `-sl4 uthernet2`.
