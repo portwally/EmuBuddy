@@ -2,7 +2,7 @@
 
 Status: plan, decisions taken with Wally on 2026-12-11 (switch in place, shared
 with the Launcher, own battery RAM, start chooser with recent setups incl.
-unsaved ones, newest selected); phases 0-1 done.
+unsaved ones, newest selected); phases 0-2 done.
 
 ## 1. What we want
 
@@ -103,7 +103,7 @@ Bookmarks
   ...
 ```
 
-- Sorted by name; up to 30 in the menu, the editor reaches the rest.
+- Sorted by name; up to 40 in the menu, the editor reaches the rest.
 - The list is read when the menu opens, so bookmarks made in the Launcher
   while EmuBuddy runs appear at once.
 
@@ -232,9 +232,61 @@ disk stops the switch; a Launcher-style start copies My Setup into the
 empty bookmark file and saves there; `-ramsize 2M -mhz 8` alone still
 saves nothing.
 
-**Phase 2 - Bookmarks menu.** The menu on Mac and drawn bar, check mark,
-the question, title/status bar name. Test with `EMUBUDDY_MENU` and window
-shots, and once by you in a real window.
+**Phase 2 - Bookmarks menu. ✅ (2026-12-11, needs Wally's check in a real
+window)** New menu between Disks and Machine (drawn bar and Mac menu bar,
+same table in `ui_app.c`): My Setup, the bookmarks (up to 40, sorted; the
+running one has a check mark), "Ask Before Switching". The list is read
+again when the Profiles folder changes (checked once a second). Picking one
+asks "Switch to X? The running IIgs is turned off..." with "Don't ask
+again"; that setting is one for all bookmarks, in
+`<Profiles>/bookmarks.settings`, and the menu item turns asking back on.
+Save Current Setup and the Bookmark Editor come in phases 3 and 4.
+Test aid: `EMUBUDDY_OPEN=bmask:<name>` opens the question.
+Checked headless (drawn bar): menu shot with the check mark on a
+Launcher-style TestB run; question shot; clicks on Don't ask again +
+Switch (switches, setting saved), on a bookmark in the open menu (switches
+at once), on Ask Before Switching (setting back to ask).
+
+**Review fixes (2026-12-11, after a code review of phases 0-2):**
+- A failed switch changes nothing: the command line runs as a transaction
+  (`emubuddy_cli_switch`: on an error the old title, quitshot, flags and
+  lists come back; `-help`, `-validate`, `-showconfig` in a bookmark are
+  errors, never `exit()`). Missing files (now also `rompath`) and a
+  `.data` folder that can't be written are found before anything happens;
+  a refused bookmark gets no `.data` folder.
+- `~/emubuddy.config` can't get a bookmark's settings: the core cuts the
+  config name to its basename only when the chdir into its folder worked.
+- Switching goes by name, not list position (the question, the menu's own
+  copy of the names), and runs in `app_tick`, not inside a window's draw.
+- The menu notices a bookmark changed in place (a rename by the Launcher):
+  the rescan looks at every file's time and size, not just the folder.
+- The drawn menu (Windows/Linux) shows only what fits on the screen, then
+  "More Bookmarks..." opens a list of all of them (`EMUBUDDY_OPEN=bmlist`).
+- After a switch the host bridge comes back (`ui_auto_bridge`), and
+  `-resolution`/`-scale` apply (`sdl_switch_window`).
+- Mac menu: Quit/About are matched by their exact labels, so a bookmark
+  called "Quit..." or "About..." is safe.
+- `-mem` is a setting now too, so it no longer changes the default RAM.
+- Old KEGS start-only flags in `extra` (`-bw`, `-dhr140`, ...) are skipped
+  on a switch instead of eating the next option.
+- The ROM is loaded once per switch (`g_cfg_no_rom_reload`).
+- Relative disk paths in a bookmark are checked from its `.data` folder
+  (where EmuBuddy opens them); a relative `EMUBUDDY_PROFILES` is taken from
+  the folder EmuBuddy was started in.
+- `-profile` names up to 199 characters; `-profile` without `-cfg` counts as
+  My Setup (that is the file it saves to).
+- A Launcher start with no `~/emubuddy.config` no longer creates an empty
+  one, and creates the bookmark's `.data` folder if it is missing.
+- bookmarks.c uses SDL's file calls (UTF-8 paths on Windows too). Still
+  open: `profile.c` (shared with the Launcher) and the core use `fopen`, so
+  a Windows user name with letters outside the code page may break both.
+- Older bug fixed on the way: recent disks 1-5 in the Disks menu had the
+  same command numbers as the bridge, skin and auto-share commands (now
+  80-89).
+Checked headless again: the whole switch sequence, a missing disk, `-help`
+in extra, a `.data` that is a file, Launcher start with and without a home
+config, `-mem` alone, the menu with 45 bookmarks, the More window, a rename
+while running; the Launcher's tests pass.
 
 **Phase 3 - Save Current Setup as Bookmark.** Name question, reads the
 running machine into a profile, copies the battery RAM into `.data/`. Test:

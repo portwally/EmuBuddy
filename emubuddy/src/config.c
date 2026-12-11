@@ -105,6 +105,7 @@ const char *g_config_kegs_name_list[] = {
 
 int	g_highest_smartport_unit = -1;
 int	g_cfg_skip_disk_lines = 0;	/* EmuBuddy: reading a bookmark's own file */
+int	g_cfg_no_rom_reload = 0;	/* EmuBuddy: a bookmark switch loads the ROM once, at the end */
 extern int g_config_bookmark;		/* cli.c */
 int	g_reparse_delay = 0;
 int	g_user_page2_shadow = 1;
@@ -801,12 +802,12 @@ void
 config_init()
 {
 	config_init_menus(g_cfg_main_menu);
-	config_find_home();		/* EmuBuddy: "My Setup" for bookmarks */
 
 	// Find the emubuddy.config file
 	if(g_config_kegs_name[0] == 0) {
 		cfg_find_config_kegs_file();
 	}
+	config_find_home();		/* EmuBuddy: "My Setup" for bookmarks */
 
 	if(g_config_bookmark) {
 		/* a bookmark's own file (started by the Launcher): its first
@@ -844,19 +845,21 @@ cfg_make_absolute(char *path, int maxlen)
 void
 config_find_home(void)
 {
-	char	save[sizeof(g_config_kegs_name)];
-
-	if(g_config_kegs_name[0] && !g_config_bookmark) {
-		/* -cfg file, no bookmark: that file is the user's setup */
+	if(!g_config_bookmark) {
+		/* no bookmark: the file in use is the user's setup */
 		cfg_strncpy(g_config_home_path, g_config_kegs_name,
 						sizeof(g_config_home_path));
 	} else {
-		cfg_strncpy(save, g_config_kegs_name, sizeof(save));
-		cfg_find_config_kegs_file();
-		cfg_strncpy(g_config_home_path, g_config_kegs_name,
+		/* look without creating one: a Launcher start must not leave
+		 * an empty emubuddy.config behind */
+		if(!config_setup_kegs_file(g_config_home_path,
+				sizeof(g_config_home_path),
+				&g_config_kegs_name_list[0])) {
+			config_expand_path(g_config_home_path, "${HOME}/",
 						sizeof(g_config_home_path));
-		cfg_strncpy(g_config_kegs_name, save,
-						sizeof(g_config_kegs_name));
+			cfg_strlcat(g_config_home_path, "emubuddy.config",
+						sizeof(g_config_home_path));
+		}
 	}
 	cfg_make_absolute(g_config_home_path, sizeof(g_config_home_path));
 	printf("My Setup is %s\n", g_config_home_path);
@@ -1315,7 +1318,7 @@ cfg_file_update_ptr(char **strptr, const char *str, int need_update)
 		free(*strptr);
 	}
 	*strptr = newstr;
-	if(strptr == &(g_cfg_rom_path)) {
+	if(strptr == &(g_cfg_rom_path) && !g_cfg_no_rom_reload) {
 		printf("Updated ROM file\n");
 		load_roms_init_memory();
 		do_reset();
@@ -1775,11 +1778,14 @@ config_parse_config_kegs_file()
 		ret = chdir(&g_cfg_cwd_str[0]);
 		if(ret != 0) {
 			printf("chdir to %s, errno:%d\n", g_cfg_cwd_str, errno);
+		} else {
+			/* EmuBuddy: only when the chdir worked; else the
+			 * basename would point at a file in the old folder */
+			// Do basename(g_config_kegs_name)--on it's own buffer
+			str = cfg_str_basename(g_config_kegs_name);
+			maxlen = sizeof(g_config_kegs_name);
+			cfg_strncpy(&g_config_kegs_name[0], str, maxlen);
 		}
-		// Do basename(g_config_kegs_name)--on it's own buffer
-		str = cfg_str_basename(g_config_kegs_name);
-		maxlen = sizeof(g_config_kegs_name);
-		cfg_strncpy(&g_config_kegs_name[0], str, maxlen);
 	}
 
 	// In any case, copy the current directory path to g_cfg_cwd_str

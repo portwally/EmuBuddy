@@ -376,6 +376,16 @@ menu_box_h(const UiMenu *m)
 	return h + 2;
 }
 
+/* How many menu rows fit under the menu bar (the drawn menu does not
+ * scroll). */
+int
+ui_menu_rows_fit(void)
+{
+	int	lh = g_lh ? g_lh : 440;
+
+	return (lh - UI_BAR_H - UI_BOT_H - 4) / MENU_ITEM_H;
+}
+
 /* Returns the item index under (px,py) in the open menu, or -1. */
 static int
 menu_item_at(float px, float py)

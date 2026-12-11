@@ -14,10 +14,13 @@ void	emubuddy_cli_window(int *w, int *h, int *scale);
 int	emubuddy_cli_screen(void);
 /* Window title from -title / -profile ("" = default). */
 const char *emubuddy_cli_title(void);
+/* The folder EmuBuddy was started in. */
+const char *emubuddy_cli_start_dir(void);
 /* The name from -profile ("" = none). */
 const char *emubuddy_cli_profile(void);
-/* Forget the last command line so emubuddy_cli() can run again. */
-void	emubuddy_cli_reset(void);
+/* emubuddy_cli() again for a bookmark switch: never exits; on an error
+ * (-1) everything is as before, on success the old command line is gone. */
+int	emubuddy_cli_switch(int *argc, char ***argv);
 /* 1 when the Launcher started this EmuBuddy */
 int cli_from_launcher(void);
 /* File from -quitshot: a PNG of the screen is saved there when EmuBuddy quits ("" = none). */

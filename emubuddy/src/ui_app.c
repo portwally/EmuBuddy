@@ -72,8 +72,13 @@ enum {
 	CMD_SIZE_1 = 50, CMD_SIZE_2, CMD_SIZE_3, CMD_SIZE_4,
 	CMD_SHOT_WIN = 55, CMD_RECORD, CMD_DROPDEST, CMD_SHOWSHARE, CMD_BRIDGE, CMD_BRIDGE_OFF, CMD_SKIN_IIGS, CMD_SKIN_SYS, CMD_INSTALL_RECEIVE, CMD_AUTOSHARE,
 	CMD_ABOUT = 40, CMD_PCT_SCREEN = 41,
-	CMD_RECENT0 = 60,		/* 60..69 */
+	CMD_RECENT0 = 80,		/* 80..89 (60..64 are the bridge, skin and share commands) */
+	CMD_BM_MYSETUP = 70,		/* Bookmarks menu */
+	CMD_BM_ASK = 71,
+	CMD_BM_MORE = 72,
+	CMD_BM0 = 100,			/* 100..139: the bookmarks */
 };
+#define N_BM_MENU	40
 #define N_RECENT 10
 
 #define DISKS_FIXED	8
@@ -86,6 +91,15 @@ static UiMenuItem disks_items[DISKS_FIXED + 2 + N_RECENT] = {
 	{ "Mount Shared Folder at Start", CMD_AUTOSHARE, NULL, 0 },
 	{ "Disk Browser", CMD_BROWSER, NULL, 0 },
 	{ "Eject All", CMD_EJECT_ALL, NULL, 0 },
+};
+/* Bookmarks: My Setup, then the bookmarks (filled at run time) */
+static void	bm_request(const char *name);
+static void	bm_list_open(void);
+/* The menu's own copy of the names: a command names the bookmark the user
+ * saw, even if the folder is read again before it runs. */
+static char	g_bm_menu_names[N_BM_MENU][200];
+static UiMenuItem bm_items[2 + N_BM_MENU + 5] = {
+	{ "My Setup", CMD_BM_MYSETUP, NULL, 0 },
 };
 static const UiMenuItem file_items[] = {
 	{ "Choose ROM File...", CMD_CHOOSE_ROM, NULL, 0 },
@@ -149,6 +163,7 @@ static UiMenu g_menus[] = {
 	{ "File", file_items, N(file_items) },
 	{ "Edit", edit_items, N(edit_items) },
 	{ "Disks", disks_items, DISKS_FIXED },
+	{ "Bookmarks", bm_items, 1 },
 	{ "Machine", machine_items, N(machine_items) },
 	{ "Speed", speed_items, N(speed_items) },
 	{ "View", view_items, N(view_items) },
@@ -705,6 +720,14 @@ app_command(int id)
 	default:
 		if(id >= CMD_RECENT0 && id < CMD_RECENT0 + N_RECENT) {
 			ui_recent_activate(id - CMD_RECENT0);
+		} else if(id == CMD_BM_ASK) {
+			bookmarks_set_noask(!bookmarks_noask());
+		} else if(id == CMD_BM_MORE) {
+			bm_list_open();
+		} else if(id == CMD_BM_MYSETUP) {
+			bm_request("");
+		} else if(id >= CMD_BM0 && id < CMD_BM0 + N_BM_MENU) {
+			bm_request(g_bm_menu_names[id - CMD_BM0]);
 		}
 	}
 }
@@ -749,6 +772,14 @@ app_item_state(int id)
 
 		return st < 0 ? UI_MI_DISABLED : (st ? UI_MI_CHECKED : 0);
 	}
+	case CMD_BM_MYSETUP:
+		return bookmarks_active()[0] ? 0 : UI_MI_CHECKED;
+	case CMD_BM_ASK:
+		return bookmarks_noask() ? 0 : UI_MI_CHECKED;
+	}
+	if(id >= CMD_BM0 && id < CMD_BM0 + N_BM_MENU) {
+		return !SDL_strcasecmp(bookmarks_active(),
+				g_bm_menu_names[id - CMD_BM0]) ? UI_MI_CHECKED : 0;
 	}
 	return 0;
 }
@@ -810,11 +841,184 @@ menu_rebuild_recent(void)
 	g_menus[2].n_items = k;
 }
 
+#define BM_MENU		3	/* g_menus[3] */
+#ifdef __APPLE__
+int	mac_native_menu_on(void);	/* ui_mac_menu.m */
+#else
+# define mac_native_menu_on()	0
+#endif
+
+static void
+bm_item(int k, const char *label, int id, int flags)
+{
+	bm_items[k].label = label;
+	bm_items[k].id = id;
+	bm_items[k].shortcut = NULL;
+	bm_items[k].flags = flags;
+}
+
+static void
+menu_rebuild_bookmarks(void)
+{
+	static int	tick, built;
+	int		i, k = 0, n, show;
+
+	if(built && ui_menu_is_open()) {
+		return;			/* not while the user looks at it */
+	}
+	built = 1;
+	if(tick++ % 60 == 0) {		/* once a second: did the folder change? */
+		bookmarks_rescan_if_changed();
+	}
+	n = bookmarks_count();
+	show = n < N_BM_MENU ? n : N_BM_MENU;
+	if(!mac_native_menu_on()) {
+		/* the drawn menu does not scroll: what fits under the bar,
+		 * less My Setup, More..., Ask and three separators */
+		int fit = ui_menu_rows_fit() - 5;
+
+		if(show > fit) {
+			show = fit > 0 ? fit : 0;
+		}
+	}
+	bm_item(k++, "My Setup", CMD_BM_MYSETUP, 0);
+	bm_item(k++, "", 0, UI_MI_SEP);
+	if(n == 0) {
+		bm_item(k++, "No bookmarks yet", 0, UI_MI_DISABLED);
+	}
+	for(i = 0; i < show; i++) {
+		snprintf(g_bm_menu_names[i], sizeof(g_bm_menu_names[i]), "%s",
+							bookmarks_name(i));
+		bm_item(k++, g_bm_menu_names[i], CMD_BM0 + i, 0);
+	}
+	if(show < n) {
+		bm_item(k++, "More Bookmarks...", CMD_BM_MORE, 0);
+	}
+	bm_item(k++, "", 0, UI_MI_SEP);
+	bm_item(k++, "Ask Before Switching", CMD_BM_ASK, 0);
+	g_menus[BM_MENU].n_items = k;
+}
+
+/* ---- switching: by name, asked first (unless "Don't ask again"), done
+ * in app_tick, outside any window drawing */
+static UiWindow	g_bm_ask_win, g_bm_list_win;
+static char	g_bm_ask_name[200];	/* "" = My Setup */
+static int	g_bm_ask_noask;
+static char	g_bm_pending[200];
+static int	g_bm_pending_set;
+static int	g_bm_list_sel, g_bm_list_top;
+
+static void
+bm_switch_later(const char *name)
+{
+	snprintf(g_bm_pending, sizeof(g_bm_pending), "%s", name);
+	g_bm_pending_set = 1;
+}
+
+static void
+bm_ask_draw(UiWindow *win, int cx, int cy)
+{
+	char	line[260];
+	int	bw = 90, by = win->h - UI_TITLE_H - 36;
+
+	snprintf(line, sizeof(line), "Switch to %s?",
+			g_bm_ask_name[0] ? g_bm_ask_name : "My Setup");
+	ui_draw_text(cx + 16, cy + 14, line, UI_BLACK);
+	ui_draw_text(cx + 16, cy + 36, "The running IIgs is turned off; work not",
+								UI_BLACK);
+	ui_draw_text(cx + 16, cy + 53, "saved in it is lost.", UI_BLACK);
+	ui_checkbox(win, cx, cy, 16, 80, "Don't ask again", &g_bm_ask_noask);
+	if(ui_button(win, cx, cy, win->w - 2 - 2 * bw - 26, by, bw, 24,
+							"Cancel", 1)) {
+		ui_window_close(win);
+	}
+	if(ui_button(win, cx, cy, win->w - 2 - bw - 16, by, bw, 24,
+							"Switch", 1)) {
+		ui_window_close(win);
+		if(g_bm_ask_noask) {
+			bookmarks_set_noask(1);
+		}
+		bm_switch_later(g_bm_ask_name);
+	}
+}
+
+static void
+bm_request(const char *name)
+{
+	if(bookmarks_noask()) {
+		bm_switch_later(name);
+		return;
+	}
+	snprintf(g_bm_ask_name, sizeof(g_bm_ask_name), "%s", name);
+	g_bm_ask_noask = 0;
+	snprintf(g_bm_ask_win.title, sizeof(g_bm_ask_win.title), "Bookmarks");
+	g_bm_ask_win.w = 360;
+	g_bm_ask_win.h = 170;
+	g_bm_ask_win.closable = 1;
+	g_bm_ask_win.modal = 1;
+	g_bm_ask_win.draw = bm_ask_draw;
+	ui_window_center(&g_bm_ask_win);
+	ui_window_open(&g_bm_ask_win);
+}
+
+/* "More Bookmarks...": all of them in a list (the drawn menu shows only
+ * what fits on the screen) */
+static void
+bm_list_draw(UiWindow *win, int cx, int cy)
+{
+	static const char	*names[256];
+	char			name[200];
+	int			i, n = bookmarks_count(), lh, by, hit;
+
+	if(n > 256) {
+		n = 256;
+	}
+	for(i = 0; i < n; i++) {
+		names[i] = bookmarks_name(i);
+	}
+	lh = win->h - UI_TITLE_H - 60;
+	by = win->h - UI_TITLE_H - 36;
+	hit = ui_list(win, cx, cy, 10, 10, win->w - 22, lh, names, n,
+					&g_bm_list_sel, &g_bm_list_top);
+	if(ui_button(win, cx, cy, win->w - 2 - 2 * 90 - 26, by, 90, 24,
+							"Cancel", 1)) {
+		ui_window_close(win);
+	}
+	if((ui_button(win, cx, cy, win->w - 2 - 90 - 16, by, 90, 24, "Switch",
+			g_bm_list_sel >= 0 && g_bm_list_sel < n) || hit == 2) &&
+			g_bm_list_sel >= 0 && g_bm_list_sel < n) {
+		snprintf(name, sizeof(name), "%s", names[g_bm_list_sel]);
+		ui_window_close(win);
+		bm_request(name);
+	}
+}
+
+static void
+bm_list_open(void)
+{
+	snprintf(g_bm_list_win.title, sizeof(g_bm_list_win.title), "Bookmarks");
+	g_bm_list_win.w = 320;
+	g_bm_list_win.h = 360;
+	g_bm_list_win.closable = 1;
+	g_bm_list_win.modal = 1;
+	g_bm_list_win.draw = bm_list_draw;
+	g_bm_list_sel = -1;
+	g_bm_list_top = 0;
+	bookmarks_scan();
+	ui_window_center(&g_bm_list_win);
+	ui_window_open(&g_bm_list_win);
+}
+
 static void
 app_tick(void)
 {
 	native_chooser_tick();
 	menu_rebuild_recent();
+	menu_rebuild_bookmarks();
+	if(g_bm_pending_set) {		/* a switch the user asked for */
+		g_bm_pending_set = 0;
+		bookmarks_switch_name(g_bm_pending);
+	}
 	ui_drives_tick();
 	if(rom_missing()) {
 		if(!g_rom_win.open) {
@@ -932,6 +1136,12 @@ ui_app_init(SDL_Window *w, SDL_Renderer *r)
 	if(t && !strcmp(t, "printer")) app_command(CMD_PRINTER);
 	if(t && !strcmp(t, "controllers")) app_command(CMD_CONTROLLERS);
 	if(t && !strcmp(t, "browser")) app_command(CMD_BROWSER);
+	if(t && !strncmp(t, "bmask:", 6)) {	/* the switch question */
+		bm_request(strcmp(t + 6, "My Setup") ? t + 6 : "");
+	}
+	if(t && !strcmp(t, "bmlist")) {		/* More Bookmarks... */
+		bm_list_open();
+	}
 	t = getenv("EMUBUDDY_BROWSE");		/* developer aid: image path */
 	if(t) ui_browser_open_image(t);
 	t = getenv("EMUBUDDY_INSERT");		/* developer aid: path;path;.. */

@@ -15,6 +15,13 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+# include <direct.h>
+# define getcwd _getcwd
+# define mkdir(p, m) _mkdir(p)
+#else
+# include <unistd.h>
+#endif
 #include "cli.h"
 
 int	g_config_session_only = 0;	/* checked by config.c before saving */
@@ -25,7 +32,8 @@ static int	g_nout;
 static char	*g_later_insert[32];	/* shares and loose images */
 static int	g_nlater;
 static int	g_win_w, g_win_h, g_scale, g_screen;	/* g_screen: -screen, 1 = main */
-static char	g_title[200], g_profile[100];
+static char	g_title[200], g_profile[200];
+static int	g_cli_switching;	/* a bookmark switch: never exit() */
 
 /* 1 when the Launcher started this EmuBuddy (it always passes -profile) */
 int
@@ -405,6 +413,15 @@ emubuddy_cli_title(void)
 	return "";
 }
 
+static char	g_start_dir[1100];	/* the folder EmuBuddy was started in */
+
+/* The folder EmuBuddy was started in (before the config file's chdir). */
+const char *
+emubuddy_cli_start_dir(void)
+{
+	return g_start_dir;
+}
+
 /* The name from -profile ("" = none). */
 const char *
 emubuddy_cli_profile(void)
@@ -412,29 +429,98 @@ emubuddy_cli_profile(void)
 	return g_profile;
 }
 
-/* Forget the last command line, so emubuddy_cli() can run again (a
- * bookmark switch, bookmarks.c). */
-void
-emubuddy_cli_reset(void)
+/* The state of the last command line, kept while a new one is tried. */
+typedef struct {
+	char	*out[512], *later[32], *check[64];
+	int	nout, nlater, ncheck;
+	int	win_w, win_h, scale;
+	char	title[200], profile[200], quitshot[1100];
+	int	hide_status, session_only, bookmark;
+} CliState;
+
+static void
+cli_take(CliState *st)
 {
 	extern int g_ui_hide_status;	/* ui.c */
+
+	memcpy(st->out, g_out, sizeof(st->out));
+	memcpy(st->later, g_later_insert, sizeof(st->later));
+	memcpy(st->check, g_check, sizeof(st->check));
+	st->nout = g_nout;
+	st->nlater = g_nlater;
+	st->ncheck = g_ncheck;
+	st->win_w = g_win_w;
+	st->win_h = g_win_h;
+	st->scale = g_scale;
+	memcpy(st->title, g_title, sizeof(st->title));
+	memcpy(st->profile, g_profile, sizeof(st->profile));
+	memcpy(st->quitshot, g_quitshot, sizeof(st->quitshot));
+	st->hide_status = g_ui_hide_status;
+	st->session_only = g_config_session_only;
+	st->bookmark = g_config_bookmark;
+}
+
+static void
+cli_put(const CliState *st)
+{
+	extern int g_ui_hide_status;	/* ui.c */
+
+	memcpy(g_out, st->out, sizeof(st->out));
+	memcpy(g_later_insert, st->later, sizeof(st->later));
+	memcpy(g_check, st->check, sizeof(st->check));
+	g_nout = st->nout;
+	g_nlater = st->nlater;
+	g_ncheck = st->ncheck;
+	g_win_w = st->win_w;
+	g_win_h = st->win_h;
+	g_scale = st->scale;
+	memcpy(g_title, st->title, sizeof(st->title));
+	memcpy(g_profile, st->profile, sizeof(st->profile));
+	memcpy(g_quitshot, st->quitshot, sizeof(st->quitshot));
+	g_ui_hide_status = st->hide_status;
+	g_config_session_only = st->session_only;
+	g_config_bookmark = st->bookmark;
+}
+
+static void
+cli_free(CliState *st)
+{
 	int	i;
 
-	for(i = 0; i < g_nout; i++) {
-		free(g_out[i]);
+	for(i = 0; i < st->nout; i++) {
+		free(st->out[i]);
 	}
-	g_nout = 0;
-	for(i = 0; i < g_nlater; i++) {
-		free(g_later_insert[i]);
+	for(i = 0; i < st->nlater; i++) {
+		free(st->later[i]);
 	}
-	g_nlater = 0;
-	for(i = 0; i < g_ncheck; i++) {
-		free(g_check[i]);
+	for(i = 0; i < st->ncheck; i++) {
+		free(st->check[i]);
 	}
-	g_ncheck = 0;
+}
+
+int
+emubuddy_cli_switch(int *pargc, char ***pargv)
+{
+	static CliState	old, fresh;
+	extern int g_ui_hide_status;	/* ui.c */
+	int		ret;
+
+	cli_take(&old);
+	g_nout = g_nlater = g_ncheck = 0;
 	g_win_w = g_win_h = g_scale = 0;
 	g_title[0] = g_profile[0] = g_quitshot[0] = 0;
 	g_ui_hide_status = 0;
+	g_cli_switching = 1;
+	ret = emubuddy_cli(pargc, pargv);
+	g_cli_switching = 0;
+	if(ret != 0) {
+		cli_take(&fresh);
+		cli_free(&fresh);
+		cli_put(&old);		/* as before: nothing changed */
+		return -1;
+	}
+	cli_free(&old);
+	return 0;
 }
 
 int
@@ -442,8 +528,12 @@ emubuddy_cli(int *pargc, char ***pargv)
 {
 	int	argc = *pargc, i, any = 0, save = 0, n, validate = 0, showconfig = 0;
 	int	cfg_given = 0;
+	const char *cfg_path = NULL;
 	char	**argv = *pargv, buf[1100];
 
+	if(!g_start_dir[0] && !getcwd(g_start_dir, sizeof(g_start_dir))) {
+		g_start_dir[0] = 0;
+	}
 	g_nout = 0;
 	emit(argv[0]);
 	for(i = 1; i < argc; i++) {
@@ -452,6 +542,9 @@ emubuddy_cli(int *pargc, char ***pargv)
 		const char	*o = (a[0] == '-' && a[1] == '-') ? a + 1 : a;
 
 		if(is(o, "-h") || is(o, "-help") || is(o, "-?")) {
+			if(g_cli_switching) {
+				return -1;	/* -help in a bookmark */
+			}
 			usage();
 			exit(0);
 		}
@@ -684,11 +777,15 @@ emubuddy_cli(int *pargc, char ***pargv)
 				any = 1;
 			} else {
 				cfg_given = 1;
+				cfg_path = v;
 			}
 			continue;
 		}
 		any = 1;
 		i++;				/* consumed the value */
+	}
+	if(g_cli_switching && (validate || showconfig)) {
+		return -1;		/* not in a bookmark */
 	}
 	if(validate) {
 		exit(validate_files());
@@ -701,6 +798,22 @@ emubuddy_cli(int *pargc, char ***pargv)
 	/* the Launcher passes the profile's own config file: that file is the
 	 * bookmark's and is saved (battery RAM), ~/emubuddy.config is not */
 	g_config_bookmark = g_profile[0] && cfg_given;
+	if(g_config_bookmark && cfg_path) {
+		/* the bookmark's own folder may not be there yet */
+		char	dir[1100], *slash;
+
+		snprintf(dir, sizeof(dir), "%s", cfg_path);
+		slash = strrchr(dir, '/');
+#ifdef _WIN32
+		if(!slash || (strrchr(dir, '\\') > slash)) {
+			slash = strrchr(dir, '\\');
+		}
+#endif
+		if(slash && slash != dir) {
+			*slash = 0;
+			(void)mkdir(dir, 0777);
+		}
+	}
 	g_out[g_nout] = NULL;
 	*pargc = g_nout;
 	*pargv = g_out;

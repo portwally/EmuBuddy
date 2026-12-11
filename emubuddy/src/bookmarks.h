@@ -28,10 +28,18 @@ void		bookmarks_log(void);
  * read, the IIgs is powered on. Returns 0, or -1 (a message says why; the
  * running machine is unchanged). */
 int		bookmarks_switch(int i);
+/* The same by name (NULL or "" = My Setup); the folder is read again
+ * first, so the name is looked up as it is now. */
+int		bookmarks_switch_name(const char *name);
 /* The running bookmark's name ("" = My Setup). */
 const char	*bookmarks_active(void);
 /* Index of the bookmark with that name, or -1. */
 int		bookmarks_find(const char *name);
+/* Reads the folder again if it changed; 1 if it did. */
+int		bookmarks_rescan_if_changed(void);
+/* "Don't ask again" before switching (one setting for all bookmarks). */
+int		bookmarks_noask(void);
+void		bookmarks_set_noask(int on);
 /* Developer aids: EMUBUDDY_BOOKMARKS_LOG and EMUBUDDY_BOOKMARK. */
 void		bookmarks_state_log(void);
 void		bookmarks_dev_tick(int frames);

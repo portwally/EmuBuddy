@@ -98,7 +98,7 @@ ebmenu_fill(NSMenu *m, int idx)
 			}
 			continue;
 		}
-		if(!strncmp(it->label, "Quit", 4) || !strncmp(it->label, "About", 5)) {
+		if(!strcmp(it->label, "Quit EmuBuddy") || !strcmp(it->label, "About EmuBuddy")) {
 			continue;		/* these are in the application menu */
 		}
 		mi = [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:it->label]
@@ -130,8 +130,9 @@ find_ids(const UiApp *app)
 			const UiMenuItem *it = &app->menus[i].items[k];
 
 			if(!(it->flags & UI_MI_SEP)) {
-				if(!strncmp(it->label, "About", 5)) g_about_id = it->id;
-				if(!strncmp(it->label, "Quit", 4)) g_quit_id = it->id;
+				/* the exact labels: a bookmark may be called "Quit..." */
+				if(!strcmp(it->label, "About EmuBuddy")) g_about_id = it->id;
+				if(!strcmp(it->label, "Quit EmuBuddy")) g_quit_id = it->id;
 			}
 		}
 	}
@@ -189,6 +190,14 @@ build_menu_bar(void)
 		[sub release];
 	}
 	return bar;
+}
+
+/* 1 while our menu bar is the system one (it scrolls; the drawn one
+ * doesn't). */
+int
+mac_native_menu_on(void)
+{
+	return g_main != nil && [NSApp mainMenu] == g_main;
 }
 
 /* Show the system menu bar (on = 1) or give back SDL's (on = 0). */

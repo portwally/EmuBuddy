@@ -612,8 +612,17 @@ parse_argv(int argc, char **argv, int slashes_to_find)
 				printf("Missing argument\n");
 				return 1;
 			}
-			g_mem_size_exp = strtol(argv[i+1], 0, 0) & 0x00ff0000;
-			printf("Using %d as memory size\n", g_mem_size_exp);
+			/* EmuBuddy: a setting, applied after the config file,
+			 * so the built-in 8 MB stays the default (bookmarks
+			 * reset to defaults on a switch) */
+			{
+				char	mem[32];	/* the override copies it */
+
+				snprintf(mem, sizeof(mem), "%d", (int)(strtol(
+					argv[i+1], 0, 0) & 0x00ff0000));
+				config_add_argv_override("g_mem_size_exp", mem);
+				printf("Using %s as memory size\n", mem);
+			}
 			i++;
 		} else if(!strcmp("-skip", argv[i])) {
 			if((i+1) >= argc) {

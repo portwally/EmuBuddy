@@ -2252,6 +2252,28 @@ sdl_scale_fits(int s)
 }
 
 /* View > Window Size: resize the window to s times the IIgs picture. */
+/* After a bookmark switch: the window size the bookmark asks for (-scale,
+ * -resolution, or its saved size), full screen as it says. */
+void	sdl_set_window_scale(int s);
+
+void
+sdl_switch_window(int old_scale)
+{
+	Window_info	*win = &g_mainwin_info;
+	int		w, h, scale, want, fs = g_fullscreen;
+
+	emubuddy_cli_window(&w, &h, &scale);
+	want = scale > 0 ? scale : g_window_scale;
+	g_window_scale = old_scale;
+	if(w > 0 && h > 0) {
+		g_cli_fixed_size = 1;
+		SDL_SetWindowSize(win->window, w, h);
+	} else if(want != old_scale || g_cli_fixed_size) {
+		sdl_set_window_scale(want);
+	}
+	g_fullscreen = fs;
+}
+
 /* The window title again (a bookmark switch changes it). */
 void
 sdl_retitle(void)
