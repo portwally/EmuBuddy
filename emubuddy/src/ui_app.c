@@ -4,6 +4,7 @@
 #include "pathutil.h"
 #include "ui.h"
 #include "bookmarks.h"
+#include "recent.h"
 #include "uthernet2.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,6 +79,7 @@ enum {
 	CMD_BM_MORE = 72,
 	CMD_BM_SAVE = 73,
 	CMD_BM_EDIT = 74,
+	CMD_BM_CHOOSER = 75,
 	CMD_BM0 = 100,			/* 100..139: the bookmarks */
 };
 #define N_BM_MENU	40
@@ -101,7 +103,7 @@ static void	bm_list_open(void);
  * saw, even if the folder is read again before it runs. */
 static char	g_bm_menu_names[N_BM_MENU][200];
 static void	bm_save_open(void);
-static UiMenuItem bm_items[2 + N_BM_MENU + 8] = {
+static UiMenuItem bm_items[2 + N_BM_MENU + 9] = {
 	{ "My Setup", CMD_BM_MYSETUP, NULL, 0 },
 };
 static const UiMenuItem file_items[] = {
@@ -729,6 +731,8 @@ app_command(int id)
 			bm_save_open();
 		} else if(id == CMD_BM_EDIT) {
 			ui_bmedit_open(NULL);
+		} else if(id == CMD_BM_CHOOSER) {
+			ui_chooser_open(0);
 		} else if(id == CMD_BM_MORE) {
 			bm_list_open();
 		} else if(id == CMD_BM_MYSETUP) {
@@ -821,7 +825,8 @@ app_status(char *left, char *center, char *right, int n)
 
 		snprintf(center, n, "REC %d:%02d", sec / 60, sec % 60);
 	} else {
-		snprintf(center, n, "%s", g_ui_pause ? "PAUSED" : "");
+		snprintf(center, n, "%s", (g_ui_pause && !ui_chooser_waiting()) ?
+								"PAUSED" : "");
 	}
 	snprintf(right, n, "%s", limit);
 }
@@ -881,9 +886,9 @@ menu_rebuild_bookmarks(void)
 	show = n < N_BM_MENU ? n : N_BM_MENU;
 	if(!mac_native_menu_on()) {
 		/* the drawn menu does not scroll: what fits under the bar,
-		 * less Save..., Edit..., My Setup, More..., Ask and four
-		 * separators */
-		int fit = ui_menu_rows_fit() - 8;
+		 * less Save..., Edit..., Chooser..., My Setup, More..., Ask
+		 * and four separators */
+		int fit = ui_menu_rows_fit() - 9;
 
 		if(show > fit) {
 			show = fit > 0 ? fit : 0;
@@ -891,6 +896,7 @@ menu_rebuild_bookmarks(void)
 	}
 	bm_item(k++, "Save Current Setup as Bookmark...", CMD_BM_SAVE, 0);
 	bm_item(k++, "Edit Bookmarks...", CMD_BM_EDIT, 0);
+	bm_item(k++, "Start Chooser...", CMD_BM_CHOOSER, 0);
 	bm_item(k++, "", 0, UI_MI_SEP);
 	bm_item(k++, "My Setup", CMD_BM_MYSETUP, 0);
 	bm_item(k++, "", 0, UI_MI_SEP);
@@ -933,7 +939,9 @@ bm_ask_draw(UiWindow *win, int cx, int cy)
 	int	bw = 90, by = win->h - UI_TITLE_H - 36;
 
 	snprintf(line, sizeof(line), "Switch to %s?",
-			g_bm_ask_name[0] ? g_bm_ask_name : "My Setup");
+		!strncmp(g_bm_ask_name, "recent/", 7) ?
+			recent_name_of(g_bm_ask_name + 7) :
+		g_bm_ask_name[0] ? g_bm_ask_name : "My Setup");
 	ui_draw_text(cx + 16, cy + 14, line, UI_BLACK);
 	ui_draw_text(cx + 16, cy + 36, "The running IIgs is turned off; work not",
 								UI_BLACK);
@@ -1082,6 +1090,7 @@ static void
 app_tick(void)
 {
 	native_chooser_tick();
+	ui_chooser_tick();
 	menu_rebuild_recent();
 	menu_rebuild_bookmarks();
 	if(g_bm_pending_set) {		/* a switch the user asked for */
@@ -1180,7 +1189,7 @@ app_status_draw(int x, int y, int w, int h)
 static int
 app_cover_picture(void)
 {
-	return rom_missing();
+	return rom_missing() || ui_chooser_waiting();	/* nothing ran yet */
 }
 
 static const UiApp g_app = {
@@ -1196,6 +1205,7 @@ ui_app_init(SDL_Window *w, SDL_Renderer *r)
 	ui_init(w, r, &g_app);
 	ui_drives_init();
 	bookmarks_log();	/* developer aid: EMUBUDDY_BOOKMARKS_LOG */
+	ui_chooser_at_start();	/* the start chooser, or note what runs */
 	/* Developer aid for headless UI snapshots. */
 	t = getenv("EMUBUDDY_OPEN");
 	if(t && !strcmp(t, "about")) app_command(CMD_ABOUT);
@@ -1213,6 +1223,9 @@ ui_app_init(SDL_Window *w, SDL_Renderer *r)
 		if(t[6] == ':') {
 			snprintf(g_bm_save_name, sizeof(g_bm_save_name), "%s", t + 7);
 		}
+	}
+	if(t && !strcmp(t, "chooser")) {	/* Start Chooser... */
+		ui_chooser_open(0);
 	}
 	if(t && !strncmp(t, "bmedit", 6)) {	/* Edit Bookmarks ("bmedit:name") */
 		ui_bmedit_open(t[6] == ':' ? t + 7 : NULL);

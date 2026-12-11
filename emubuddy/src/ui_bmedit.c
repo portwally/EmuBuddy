@@ -5,6 +5,7 @@
  * Keys this window doesn't show (cover, description, plays ...) are kept. */
 #include "ui.h"
 #include "bookmarks.h"
+#include "recent.h"
 #include "profile.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -255,6 +256,9 @@ ed_save(void)
 	}
 	if(renamed && g_ed_p.path[0] && strcmp(g_ed_p.path, path)) {
 		SDL_RemovePath(g_ed_p.path);
+	}
+	if(renamed) {
+		recent_rename_bookmark(g_ed_orig, g_ed_name);
 	}
 	if(!g_ed_orig[0] && g_ed_copy_from[0]) {
 		/* a copy takes its battery RAM and settings along */

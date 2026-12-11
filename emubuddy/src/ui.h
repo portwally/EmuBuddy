@@ -47,6 +47,9 @@ struct UiWindow {
 	 * Return 1 if handled. */
 	int	(*on_drop)(UiWindow *win, int x, int y, const char *path);
 	void	*user;
+	/* A key went down while this is the front window (and no text field
+	 * has the keyboard). Return 1 if used. */
+	int	(*on_key)(UiWindow *win, int scancode);
 };
 
 #define UI_TITLE_H	20
@@ -227,6 +230,16 @@ void	ui_browser_open_image(const char *path);
 /* Bookmarks > Edit Bookmarks... (ui_bmedit.c) */
 void	ui_bmedit_open(const char *name);	/* NULL: the running one */
 int	ui_bmedit_is_open(void);
+/* The start chooser (ui_chooser.c) */
+void	ui_chooser_open(int at_start);
+int	ui_chooser_is_open(void);
+void	ui_chooser_at_start(void);
+void	ui_chooser_tick(void);
+/* The start chooser waits (the IIgs has not run yet). */
+int	ui_chooser_waiting(void);
+/* The machine was switched or a file came in while it waited: it goes
+ * away and the IIgs runs. */
+void	ui_chooser_dismiss(void);
 /* Switch to a bookmark the way the menu does (asks first unless told not
  * to; "" = My Setup). ui_app.c */
 void	ui_bookmark_request(const char *name);

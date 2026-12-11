@@ -18,6 +18,7 @@ const char *emubuddy_cli_title(void);
 const char *emubuddy_cli_start_dir(void);
 /* The name from -profile ("" = none). */
 const char *emubuddy_cli_profile(void);
+int	emubuddy_cli_had_options(void);
 /* emubuddy_cli() again for a bookmark switch: never exits; on an error
  * (-1) everything is as before, on success the old command line is gone. */
 int	emubuddy_cli_switch(int *argc, char ***argv);

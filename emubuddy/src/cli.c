@@ -523,6 +523,15 @@ emubuddy_cli_switch(int *pargc, char ***pargv)
 	return 0;
 }
 
+static int	g_had_options = -1;
+
+/* EmuBuddy was started with options (the Launcher, a script, a file). */
+int
+emubuddy_cli_had_options(void)
+{
+	return g_had_options > 0;
+}
+
 int
 emubuddy_cli(int *pargc, char ***pargv)
 {
@@ -533,6 +542,14 @@ emubuddy_cli(int *pargc, char ***pargv)
 
 	if(!g_start_dir[0] && !getcwd(g_start_dir, sizeof(g_start_dir))) {
 		g_start_dir[0] = 0;
+	}
+	if(!g_cli_switching && g_had_options < 0) {
+		g_had_options = 0;	/* the start: were options given? */
+		for(i = 1; i < argc; i++) {
+			if(strncmp(argv[i], "-psn", 4)) {	/* old Finder */
+				g_had_options = 1;
+			}
+		}
 	}
 	g_nout = 0;
 	emit(argv[0]);

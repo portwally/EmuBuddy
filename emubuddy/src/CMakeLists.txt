@@ -286,7 +286,7 @@ add_executable(gsplus-sdl
     bridge.c
     webgate.c
     fujinet_run.c
-    bookmarks.c ui_bmedit.c
+    bookmarks.c ui_bmedit.c recent.c ui_chooser.c
     ${EMUBUDDY_NET_SOURCES}
     ${EMUBUDDY_PRINTER_SOURCES}
     ${EMUBUDDY_V30_SOURCES}

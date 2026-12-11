@@ -52,11 +52,24 @@ int		bookmarks_rename_data(const char *oldname, const char *newname,
 /* Moves the bookmark file and its folder to the Trash (not the running
  * one). 0 or -1. */
 int		bookmarks_delete(const char *name, char *err, int errsize);
+/* The running setup if it came from Recent/ (its name), else "". */
+const char	*bookmarks_active_recent(void);
+/* Switch to a setup kept in Recent/ (as bookmarks_switch). */
+int		bookmarks_switch_recent(const char *ppath, const char *name,
+			const char *data);
+/* The running machine into profile p (ROM, RAM, speed, slots, disks,
+ * window); other keys stay. p is a Profile (profile.h). */
+void		bookmarks_build_current(void *p);
+/* The running machine's settings and battery RAM into the file cfg. */
+void		bookmarks_write_config(const char *cfg);
 /* Reads the folder again if it changed; 1 if it did. */
 int		bookmarks_rescan_if_changed(void);
 /* "Don't ask again" before switching (one setting for all bookmarks). */
 int		bookmarks_noask(void);
 void		bookmarks_set_noask(int on);
+/* "Show this at start" of the start chooser (on unless turned off). */
+int		bookmarks_chooser_on(void);
+void		bookmarks_set_chooser(int on);
 /* Developer aids: EMUBUDDY_BOOKMARKS_LOG and EMUBUDDY_BOOKMARK. */
 void		bookmarks_state_log(void);
 void		bookmarks_dev_tick(int frames);

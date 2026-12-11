@@ -33,6 +33,7 @@ void fujinet_run_stop(void);
 #include "localtalk.h"
 #include "cli.h"
 #include "bookmarks.h"
+#include "recent.h"
 extern int g_uthernet2_slot;
 void printer_vbl(void);
 extern int g_rom_version;
@@ -1483,6 +1484,9 @@ sdl_poll_events(void)
 				cfg_file_update_rom(ev.drop.data);
 				video_set_x_refresh_needed(win->kimage_ptr, 1);
 			} else if(ev.drop.data) {
+				/* a disk opened from the Finder at start: My Setup
+				 * runs with it, the start chooser goes away */
+				ui_chooser_dismiss();
 				ui_insert_auto(ev.drop.data);
 				video_set_x_refresh_needed(win->kimage_ptr, 1);
 			}
@@ -3124,6 +3128,7 @@ main(int argc, char **argv)
 		sdl_update_display(&g_mainwin_info);
 	}
 
+	recent_leave();		/* an unsaved or changed setup is kept */
 	if(emubuddy_cli_quitshot()[0]) {	/* -quitshot: draw the screen once more and keep it */
 		g_quitshot_now = 1;
 		sdl_update_display(&g_mainwin_info);

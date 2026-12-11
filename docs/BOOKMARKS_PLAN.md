@@ -373,7 +373,7 @@ Done:
   as it is, a / in a new name refused; window shots at 704 x 502 and
   1276 x 877. Launcher tests 5/5 (its edit window was not opened).
 
-**Phase 5 - start chooser and recent setups.** Section 7: the chooser,
+**Phase 5 - start chooser and recent setups.** ✅ Section 7: the chooser,
 `Recent/` with unsaved setups kept on quit and switch, `recent.txt`, Save as
 Bookmark, "Show this at start", Bookmarks > Start Chooser.... Test: start
 with no options in a scratch HOME (chooser shows, newest selected, Return
@@ -381,6 +381,61 @@ starts it); start with options (no chooser); run an unsaved setup, quit,
 start again (it is first in Recent); 11 setups (oldest unsaved one deleted,
 bookmarks kept); Save as Bookmark (file moves to Profiles/, battery RAM
 with it).
+
+Done:
+- `recent.c`: `Recent/recent.txt` (time, kind M/B/S, ref), up to 10, newest
+  first; a later note is always newer, even in the same second. Past 10
+  the oldest leaves; an unsaved setup's files are deleted then, a
+  bookmark only leaves the list.
+- Unsaved setups ("Setup of 11 Dec 22:55", files `setup-<time>.*` with a
+  `.data` folder) come from:
+  - a run started with options that is not a bookmark (a file opened, a
+    script), kept when it ends (quit or switch);
+  - My Setup: its state at start is kept in `.pending`; if the machine
+    (ROM, RAM, slots, disks) changed by the end, that old state becomes an
+    unsaved setup under My Setup. Unchanged: `.pending` is deleted.
+  The same machine twice is one entry (moved up). A recent setup that
+  runs is updated from the machine when it is left.
+- `ui_chooser.c`: "Start EmuBuddy" (700 x 450, fits 704 x 502): Recent
+  (name, when, ROM - RAM - cards - startup disk) and Bookmarks; the newest
+  is selected. Return or double-click starts, Up/Down move, Escape or the
+  close box starts My Setup. The IIgs is paused until then (it has not run
+  a frame), so a start is a switch without a question. Buttons: Show this
+  at start, Save as Bookmark (unsaved setups: name asked, file and battery
+  RAM moved to Profiles/, the entry becomes the bookmark), Edit (opens the
+  editor on that bookmark), Start. No New button: the editor has one.
+- At start: no options (a "-psn" from an old Finder doesn't count) and
+  something to choose -> the chooser; "Show this at start" off -> the
+  newest starts at the first frame. With options (the Launcher) -> no
+  chooser; a Launcher bookmark is noted as that bookmark.
+- Bookmarks > "Start Chooser..." opens it any time; Start then switches
+  as the menu does (asks unless turned off). The setting is `chooser = 0/1`
+  in `bookmarks.settings`.
+- Front-window keys: `UiWindow.on_key` (Return, Escape, arrows).
+- Headless runs (SDL_VIDEODRIVER=dummy) skip the chooser unless
+  `EMUBUDDY_CHOOSER=1`, so test scripts don't wait; `EMUBUDDY_CHOOSER=0`
+  turns it off anywhere. `EMUBUDDY_OPEN=chooser` opens it.
+- Tested headless: plain start (My Setup noted, nothing kept); option run
+  (kept with its RAM, card and disk); the chooser shot (paused, newest
+  selected); Return starts it, Escape starts My Setup; Slots change of My
+  Setup keeps the old state under My Setup (twice); the same setup twice
+  is one entry; 11+ setups (oldest copies deleted, TestA's file kept);
+  Save as Bookmark (moved, entry turned into the bookmark); menu chooser
+  switch; chooser off starts the newest; option and Launcher starts show
+  no chooser.
+- My Setup is always in Recent (added at the end if the list has none),
+  so on the first start after the update Return starts it.
+- While the start chooser waits, the picture is blank (no "PAUSED"). A
+  switch from the menu or the editor, or a file dropped or opened from the
+  Finder, makes it go away: the switch runs, or My Setup runs with the file.
+- Renaming a bookmark in the editor renames its recent entry; a deleted
+  bookmark's entry is just not shown.
+- A headless run (dummy video) keeps no recent setups unless it has its own
+  folder (EMUBUDDY_PROFILES), so test runs never reach the real list.
+- More tests: empty Recent + Return (My Setup); a switch while the chooser
+  waits (it goes, TestA noted); a disk dropped while it waits (My Setup
+  with the disk, the old state kept); headless without a folder writes
+  nothing; a rename in the editor follows in recent.txt.
 
 **Phase 6 - manual, README, CLI.md, release.** Bookmarks section with a
 picture, index, troubleshooting. Release (1.6.0) only when you say so.

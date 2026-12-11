@@ -4,6 +4,7 @@
  * with SDL's calls, which take UTF-8 paths on every system. */
 #include "defc.h"
 #include "bookmarks.h"
+#include "recent.h"
 #include "profile.h"
 #include "cli.h"
 #include "ui.h"
@@ -24,6 +25,7 @@ static Bookmark	g_bm[BM_MAX];
 static int	g_nbm;
 static char	g_bm_dir[1100];
 static char	g_active[200];		/* the running bookmark ("" = My Setup) */
+static int	g_active_recent;	/* g_active is a setup from Recent/ */
 
 extern int	g_cfg_skip_disk_lines, g_cfg_no_rom_reload;	/* config.c */
 extern int	g_window_scale, g_pctransporter_slot;
@@ -190,7 +192,13 @@ bookmarks_log(void)
 const char *
 bookmarks_active(void)
 {
-	return g_active;
+	return g_active_recent ? "" : g_active;
+}
+
+const char *
+bookmarks_active_recent(void)
+{
+	return g_active_recent ? g_active : "";
 }
 
 int
@@ -222,7 +230,7 @@ bm_exists(const char *path, int want_dir)
  * there). A relative path is taken from the bookmark's own folder, where
  * EmuBuddy reads its settings (and so opens its disks). */
 static const char *
-bm_missing(int i, const char *data)
+bm_missing(const char *ppath, const char *data)
 {
 	static const char *keys[] = { "rom", "rompath", "flop1", "flop2",
 		"flop3", "flop4", "hard1", "hard2", "hard3", "hard4", "hard5",
@@ -233,8 +241,8 @@ bm_missing(int i, const char *data)
 	const char	*v;
 	int		k;
 
-	if(profile_load(&p, g_bm[i].path) != 0) {
-		return g_bm[i].path;
+	if(profile_load(&p, ppath) != 0) {
+		return ppath;
 	}
 	for(k = 0; keys[k]; k++) {
 		v = profile_get(&p, keys[k]);
@@ -288,32 +296,35 @@ bm_core_only(const char *o, int *takes_value)
 	return !strncmp(o, "-NS", 3) ? (*takes_value = 0, 1) : 0;
 }
 
-int
-bookmarks_switch(int i)
+/* Switch to the profile at ppath with its folder data, shown as name
+ * (ppath NULL = My Setup). recent: it is a setup kept in Recent/. */
+static int
+bm_switch_profile(const char *ppath, const char *name, const char *data,
+								int recent)
 {
 	static char	buf[16384];
 	static char	*my_argv[2] = { "EmuBuddy", NULL };
-	char		*argv[PROFILE_MAX_ARGS + 1], **av, err[1300], data[1300];
+	static Profile	p;
+	char		*argv[PROFILE_MAX_ARGS + 1], **av, err[1300];
 	char		cfg[1400];
-	const char	*miss, *name = (i >= 0) ? bookmarks_name(i) : "My Setup";
+	const char	*miss;
 	SDL_IOStream	*io;
-	int		argc = 0, ac, k, tv, old_scale;
-
-	if(i >= g_nbm) {
-		return -1;
-	}
+	int		argc = 0, ac, k, tv, old_scale, i = ppath ? 0 : -1;
 
 	/* 1. check everything first: a failed switch changes nothing */
 	if(i >= 0) {
-		argc = bookmarks_args(i, "EmuBuddy", buf, sizeof(buf), argv,
-					PROFILE_MAX_ARGS, err, sizeof(err));
+		if(profile_load(&p, ppath) != 0) {
+			bm_msg(name, "can't read it");
+			return -1;
+		}
+		argc = profile_build_args(&p, "EmuBuddy", data, buf, sizeof(buf),
+				argv, PROFILE_MAX_ARGS, err, sizeof(err));
 		if(argc < 0) {
 			bm_msg(name, err);
 			return -1;
 		}
 		argv[argc] = NULL;
-		bookmarks_data_dir(i, data, sizeof(data));
-		miss = bm_missing(i, data);
+		miss = bm_missing(ppath, data);
 		if(miss[0]) {
 			snprintf(err, sizeof(err), "%s not found", miss);
 			bm_msg(name, err);
@@ -331,7 +342,9 @@ bookmarks_switch(int i)
 	}
 	printf("bookmarks: switching to %s\n", name);
 
-	/* 2. the machine we leave keeps its settings and battery RAM */
+	/* 2. the machine we leave keeps its settings and battery RAM (and goes
+	 * into the recent setups) */
+	recent_leave();
 	config_write_config_kegs_file(0);
 
 	/* 3. the new command line, read as at start (on an error everything
@@ -373,9 +386,11 @@ bookmarks_switch(int i)
 		config_seed_bookmark(g_config_kegs_name);
 		g_cfg_skip_disk_lines = 1;
 		snprintf(g_active, sizeof(g_active), "%s", name);
+		g_active_recent = recent;
 	} else {
 		config_set_config_kegs_name(config_home_path());
 		g_active[0] = 0;
+		g_active_recent = 0;
 	}
 	config_parse_config_kegs_file();
 	g_cfg_skip_disk_lines = 0;
@@ -402,7 +417,30 @@ bookmarks_switch(int i)
 	g_config_kegs_update_needed = 1;	/* the new file gets all settings */
 	ui_message("%s", name);
 	bookmarks_state_log();
+	recent_enter();
+	ui_chooser_dismiss();	/* switched from the menu while it waited */
 	return 0;
+}
+
+int
+bookmarks_switch(int i)
+{
+	char	data[1300];
+
+	if(i >= g_nbm) {
+		return -1;
+	}
+	if(i < 0) {
+		return bm_switch_profile(NULL, "My Setup", "", 0);
+	}
+	bookmarks_data_dir(i, data, sizeof(data));
+	return bm_switch_profile(bookmarks_path(i), bookmarks_name(i), data, 0);
+}
+
+int
+bookmarks_switch_recent(const char *ppath, const char *name, const char *data)
+{
+	return bm_switch_profile(ppath, name, data, 1);
 }
 
 int
@@ -412,6 +450,9 @@ bookmarks_switch_name(const char *name)
 
 	if(!name || !name[0]) {
 		return bookmarks_switch(-1);
+	}
+	if(!strncmp(name, "recent/", 7)) {	/* a recent setup, by its file */
+		return recent_switch(name + 7);
 	}
 	bookmarks_scan();
 	i = bookmarks_find(name);
@@ -538,17 +579,19 @@ bm_settings_path(char *out, int n)
 }
 
 static int	g_noask = -1;		/* -1: not read yet */
+static int	g_chooser = -1;
 
-int
-bookmarks_noask(void)
+static void
+bm_settings_read(void)
 {
 	char	path[1200], *text, *p;
 	size_t	len;
 
 	if(g_noask >= 0) {
-		return g_noask;
+		return;
 	}
 	g_noask = 0;
+	g_chooser = 1;			/* the start chooser is on at first */
 	bm_settings_path(path, sizeof(path));
 	text = SDL_LoadFile(path, &len);
 	if(text) {
@@ -556,21 +599,54 @@ bookmarks_noask(void)
 		if(p && (p = strchr(p, '=')) != NULL) {
 			g_noask = atoi(p + 1) ? 1 : 0;
 		}
+		p = strstr(text, "chooser");
+		if(p && (p = strchr(p, '=')) != NULL) {
+			g_chooser = atoi(p + 1) ? 1 : 0;
+		}
 		SDL_free(text);
 	}
+}
+
+static void
+bm_settings_write(void)
+{
+	char	path[1200], text[128];
+
+	SDL_CreateDirectory(bookmarks_dir());
+	bm_settings_path(path, sizeof(path));
+	snprintf(text, sizeof(text), "# EmuBuddy bookmarks\nnoask = %d\n"
+				"chooser = %d\n", g_noask, g_chooser);
+	SDL_SaveFile(path, text, strlen(text));
+}
+
+int
+bookmarks_noask(void)
+{
+	bm_settings_read();
 	return g_noask;
 }
 
 void
 bookmarks_set_noask(int on)
 {
-	char	path[1200], text[64];
-
+	bm_settings_read();
 	g_noask = on ? 1 : 0;
-	SDL_CreateDirectory(bookmarks_dir());
-	bm_settings_path(path, sizeof(path));
-	snprintf(text, sizeof(text), "# EmuBuddy bookmarks\nnoask = %d\n", g_noask);
-	SDL_SaveFile(path, text, strlen(text));
+	bm_settings_write();
+}
+
+int
+bookmarks_chooser_on(void)
+{
+	bm_settings_read();
+	return g_chooser;
+}
+
+void
+bookmarks_set_chooser(int on)
+{
+	bm_settings_read();
+	g_chooser = on ? 1 : 0;
+	bm_settings_write();
 }
 
 /* ------------------------------------------------------------------ */
@@ -635,16 +711,125 @@ bookmarks_name_problem(const char *name)
 	return NULL;
 }
 
+/* The running machine into p (ROM, RAM, speed, slots, disks, window);
+ * other keys of p stay. */
+void
+bookmarks_build_current(void *pv)
+{
+	Profile		*p = pv;
+	char		v[64], key[16], autodir[1300];
+	const char	*share = "";
+	int		i, slot, d, nd;
+	static const char *s1[] = { "none", "modem", NULL, NULL, "imagewriter",
+							"postscript" };
+
+	/* the machine */
+	if(g_cfg_rom_path && is_abs(g_cfg_rom_path)) {
+		profile_set(p, "rom", g_cfg_rom_path);
+	} else {
+		bm_set(p, "rom", "");		/* found as EmuBuddy finds it */
+	}
+	snprintf(v, sizeof(v), "%uM", (unsigned)(g_mem_size_exp >> 20));
+	profile_set(p, "ramsize", v);
+	if(g_limit_speed == 0) {
+		snprintf(v, sizeof(v), "max");
+	} else if(g_limit_speed == 1) {
+		snprintf(v, sizeof(v), "1");
+	} else if(g_limit_speed == 2) {
+		snprintf(v, sizeof(v), "2.8");
+	} else {
+		snprintf(v, sizeof(v), "%d", g_zip_speed_mhz);
+	}
+	profile_set(p, "mhz", v);
+
+	/* the slots */
+	for(i = 0; i < 2; i++) {
+		const char *card = (g_serial_cfg[i] >= 0 && g_serial_cfg[i] <= 5) ?
+					s1[g_serial_cfg[i]] : NULL;
+
+		if(i == 1 && g_fujinet && g_fujinet_slot == 2) {
+			card = "fujinet";
+		}
+		snprintf(key, sizeof(key), "sl%d", i + 1);
+		if(card) {
+			profile_set(p, key, card);
+		}			/* else: a setting slots can't name; kept in its file */
+	}
+	profile_set(p, "sl3", g_uthernet2_slot == 3 ? "uthernet2" :
+		g_secondsight ? "secondsight" : g_ceyes2_slot == 3 ? "ceyes2" :
+		g_ceyesgs_slot == 3 ? "ceyesgs" : g_voc_enable ? "voc" : "none");
+	profile_set(p, "sl4", g_slot4_mockingboard == 1 ? "mockingboard" :
+		g_slot4_mockingboard == 2 ? "phasor" :
+		g_uthernet2_slot == 4 ? "uthernet2" :
+		g_pctransporter_slot == 4 ? "pctransporter" : "none");
+	profile_set(p, "sl7", g_slot7_scsi == 2 ? "hsscsi" :
+				g_slot7_scsi == 1 ? "scsi" : "none");
+	snprintf(v, sizeof(v), "%d", g_mb_speech);
+	bm_set(p, "mbspeech", (g_mb_speech && g_slot4_mockingboard) ? v : "");
+	bm_set(p, "fujinet", g_fujinet ? "on" : "");
+	bm_set(p, "hsscsirom", (g_slot7_scsi == 2 && g_hsscsi_rom) ?
+							g_hsscsi_rom : "");
+
+	/* the disks */
+	bm_set(p, "flop1", bm_disk(6, 0));
+	bm_set(p, "flop2", bm_disk(6, 1));
+	bm_set(p, "flop3", bm_disk(5, 0));
+	bm_set(p, "flop4", bm_disk(5, 1));
+	for(i = 1; i <= 7; i++) {
+		snprintf(key, sizeof(key), "hard%d", i);
+		bm_set(p, key, bm_disk(7, i - 1));
+	}
+	bm_set(p, "cdrom", "");		/* the CD is hard7 now */
+	bm_set(p, "pcflop1", (g_pctransporter_slot && g_pct_flop1) ?
+							g_pct_flop1 : "");
+	ui_auto_share_path(autodir, sizeof(autodir));
+	for(slot = 5; slot <= 7 && !share[0]; slot++) {
+		nd = (slot == 7) ? MAX_C7_DISKS : 2;
+		for(d = 0; d < nd; d++) {
+			Disk *dk = iwm_get_dsk_from_slot_drive(slot, d);
+
+			if(dk && dk->fd >= 0 && dk->dynapro_info_ptr &&
+					dk->name_ptr && strcmp(dk->name_ptr, autodir)) {
+				share = dk->name_ptr;	/* not the automatic one */
+				break;
+			}
+		}
+	}
+	bm_set(p, "share", share);
+
+	/* the window */
+	snprintf(v, sizeof(v), "%d", g_window_scale);
+	profile_set(p, "scale", v);
+	profile_set(p, "fullscreen", g_fullscreen ? "1" : "0");
+	profile_set(p, "crt", g_crt ? "1" : "0");
+	profile_set(p, "statusbar", g_ui_hide_status ? "0" : "1");
+	snprintf(v, sizeof(v), "%d", g_scanline_simulator);
+	bm_set(p, "scanlines", g_scanline_simulator ? v : "");
+}
+
+/* The running machine's settings and battery RAM into the file cfg; the
+ * running file name stays. */
+void
+bookmarks_write_config(const char *cfg)
+{
+	char	save_name[1100];
+	int	so = g_config_session_only, bm = g_config_bookmark;
+
+	snprintf(save_name, sizeof(save_name), "%s", g_config_kegs_name);
+	g_config_session_only = 0;
+	config_set_config_kegs_name(cfg);
+	config_write_config_kegs_file(0);
+	config_set_config_kegs_name(save_name);
+	g_config_session_only = so;
+	g_config_bookmark = bm;
+	g_config_kegs_update_needed = 1;	/* the running file is saved too */
+}
+
 int
 bookmarks_save_current(const char *name, char *err, int errsize)
 {
 	static Profile	p;
-	char		path[1300], data[1400], cfg[1500], v[64], key[16];
-	char		save_name[1100], autodir[1300];
-	const char	*share = "";
-	int		i, so, bm, slot, d, nd;
-	static const char *s1[] = { "none", "modem", NULL, NULL, "imagewriter",
-							"postscript" };
+	char		path[1300], data[1400], cfg[1500];
 
 	/* a name that is there already is fine as it is (a Launcher name
 	 * may have a colon) */
@@ -663,89 +848,7 @@ bookmarks_save_current(const char *name, char *err, int errsize)
 		profile_init(&p);
 	}
 	profile_set(&p, "name", name);
-
-	/* the machine */
-	if(g_cfg_rom_path && is_abs(g_cfg_rom_path)) {
-		profile_set(&p, "rom", g_cfg_rom_path);
-	} else {
-		bm_set(&p, "rom", "");		/* found as EmuBuddy finds it */
-	}
-	snprintf(v, sizeof(v), "%uM", (unsigned)(g_mem_size_exp >> 20));
-	profile_set(&p, "ramsize", v);
-	if(g_limit_speed == 0) {
-		snprintf(v, sizeof(v), "max");
-	} else if(g_limit_speed == 1) {
-		snprintf(v, sizeof(v), "1");
-	} else if(g_limit_speed == 2) {
-		snprintf(v, sizeof(v), "2.8");
-	} else {
-		snprintf(v, sizeof(v), "%d", g_zip_speed_mhz);
-	}
-	profile_set(&p, "mhz", v);
-
-	/* the slots */
-	for(i = 0; i < 2; i++) {
-		const char *card = (g_serial_cfg[i] >= 0 && g_serial_cfg[i] <= 5) ?
-					s1[g_serial_cfg[i]] : NULL;
-
-		if(i == 1 && g_fujinet && g_fujinet_slot == 2) {
-			card = "fujinet";
-		}
-		snprintf(key, sizeof(key), "sl%d", i + 1);
-		if(card) {
-			profile_set(&p, key, card);
-		}			/* else: a setting slots can't name; kept in its file */
-	}
-	profile_set(&p, "sl3", g_uthernet2_slot == 3 ? "uthernet2" :
-		g_secondsight ? "secondsight" : g_ceyes2_slot == 3 ? "ceyes2" :
-		g_ceyesgs_slot == 3 ? "ceyesgs" : g_voc_enable ? "voc" : "none");
-	profile_set(&p, "sl4", g_slot4_mockingboard == 1 ? "mockingboard" :
-		g_slot4_mockingboard == 2 ? "phasor" :
-		g_uthernet2_slot == 4 ? "uthernet2" :
-		g_pctransporter_slot == 4 ? "pctransporter" : "none");
-	profile_set(&p, "sl7", g_slot7_scsi == 2 ? "hsscsi" :
-				g_slot7_scsi == 1 ? "scsi" : "none");
-	snprintf(v, sizeof(v), "%d", g_mb_speech);
-	bm_set(&p, "mbspeech", (g_mb_speech && g_slot4_mockingboard) ? v : "");
-	bm_set(&p, "fujinet", g_fujinet ? "on" : "");
-	bm_set(&p, "hsscsirom", (g_slot7_scsi == 2 && g_hsscsi_rom) ?
-							g_hsscsi_rom : "");
-
-	/* the disks */
-	bm_set(&p, "flop1", bm_disk(6, 0));
-	bm_set(&p, "flop2", bm_disk(6, 1));
-	bm_set(&p, "flop3", bm_disk(5, 0));
-	bm_set(&p, "flop4", bm_disk(5, 1));
-	for(i = 1; i <= 7; i++) {
-		snprintf(key, sizeof(key), "hard%d", i);
-		bm_set(&p, key, bm_disk(7, i - 1));
-	}
-	bm_set(&p, "cdrom", "");		/* the CD is hard7 now */
-	bm_set(&p, "pcflop1", (g_pctransporter_slot && g_pct_flop1) ?
-							g_pct_flop1 : "");
-	ui_auto_share_path(autodir, sizeof(autodir));
-	for(slot = 5; slot <= 7 && !share[0]; slot++) {
-		nd = (slot == 7) ? MAX_C7_DISKS : 2;
-		for(d = 0; d < nd; d++) {
-			Disk *dk = iwm_get_dsk_from_slot_drive(slot, d);
-
-			if(dk && dk->fd >= 0 && dk->dynapro_info_ptr &&
-					dk->name_ptr && strcmp(dk->name_ptr, autodir)) {
-				share = dk->name_ptr;	/* not the automatic one */
-				break;
-			}
-		}
-	}
-	bm_set(&p, "share", share);
-
-	/* the window */
-	snprintf(v, sizeof(v), "%d", g_window_scale);
-	profile_set(&p, "scale", v);
-	profile_set(&p, "fullscreen", g_fullscreen ? "1" : "0");
-	profile_set(&p, "crt", g_crt ? "1" : "0");
-	profile_set(&p, "statusbar", g_ui_hide_status ? "0" : "1");
-	snprintf(v, sizeof(v), "%d", g_scanline_simulator);
-	bm_set(&p, "scanlines", g_scanline_simulator ? v : "");
+	bookmarks_build_current(&p);
 
 	/* its own folder (made first: a name the system can't use as a folder
 	 * stops here, before anything is written) */
@@ -762,16 +865,7 @@ bookmarks_save_current(const char *name, char *err, int errsize)
 
 	/* the folder gets the running machine's settings and battery RAM */
 	snprintf(cfg, sizeof(cfg), "%s/emubuddy.config", data);
-	snprintf(save_name, sizeof(save_name), "%s", g_config_kegs_name);
-	so = g_config_session_only;
-	bm = g_config_bookmark;
-	g_config_session_only = 0;
-	config_set_config_kegs_name(cfg);
-	config_write_config_kegs_file(0);
-	config_set_config_kegs_name(save_name);
-	g_config_session_only = so;
-	g_config_bookmark = bm;
-	g_config_kegs_update_needed = 1;	/* the running file is saved too */
+	bookmarks_write_config(cfg);
 	bookmarks_scan();
 	printf("bookmarks: saved %s\n", path);
 	return 0;
@@ -801,7 +895,7 @@ bookmarks_rename_data(const char *oldname, const char *newname, char *err,
 		snprintf(err, (size_t)errsize, "can't rename %s", from);
 		return -1;
 	}
-	if(!strcmp(g_active, oldname)) {
+	if(!g_active_recent && !strcmp(g_active, oldname)) {
 		snprintf(cfg, sizeof(cfg), "%s/emubuddy.config", to);
 		config_set_config_kegs_name(cfg);
 		snprintf(g_active, sizeof(g_active), "%s", newname);
@@ -851,7 +945,7 @@ bookmarks_delete(const char *name, char *err, int errsize)
 		snprintf(err, (size_t)errsize, "no bookmark %s", name);
 		return -1;
 	}
-	if(!strcmp(g_active, name)) {
+	if(!g_active_recent && !strcmp(g_active, name)) {
 		snprintf(err, (size_t)errsize,
 			"%s is running - switch to another one first", name);
 		return -1;

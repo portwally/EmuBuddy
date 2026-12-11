@@ -833,6 +833,12 @@ ui_handle_event(SDL_Event *ev)
 		if(ev->key.scancode == SDL_SCANCODE_F4) {
 			return 1;		/* the old text config panel is gone */
 		}
+		if(ev->type == SDL_EVENT_KEY_DOWN && g_nwins > 0 &&
+				g_menu_open < 0 && g_wins[g_nwins - 1]->on_key &&
+				g_wins[g_nwins - 1]->on_key(g_wins[g_nwins - 1],
+						(int)ev->key.scancode)) {
+			return 1;	/* the front window took it */
+		}
 		if(g_app->hotkey && !ui_is_modal() &&
 				g_app->hotkey(ev->key.scancode,
 				ev->type == SDL_EVENT_KEY_DOWN ?
