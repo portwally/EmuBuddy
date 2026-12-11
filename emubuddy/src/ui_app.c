@@ -3,6 +3,7 @@
 #include "defc.h"
 #include "pathutil.h"
 #include "ui.h"
+#include "bookmarks.h"
 #include "uthernet2.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -921,6 +922,7 @@ ui_app_init(SDL_Window *w, SDL_Renderer *r)
 
 	ui_init(w, r, &g_app);
 	ui_drives_init();
+	bookmarks_log();	/* developer aid: EMUBUDDY_BOOKMARKS_LOG */
 	/* Developer aid for headless UI snapshots. */
 	t = getenv("EMUBUDDY_OPEN");
 	if(t && !strcmp(t, "about")) app_command(CMD_ABOUT);

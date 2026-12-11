@@ -286,11 +286,19 @@ add_executable(gsplus-sdl
     bridge.c
     webgate.c
     fujinet_run.c
+    bookmarks.c
     ${EMUBUDDY_NET_SOURCES}
     ${EMUBUDDY_PRINTER_SOURCES}
     ${EMUBUDDY_V30_SOURCES}
 )
 target_link_libraries(gsplus-sdl PRIVATE gsplus_core_sdl SDL3::SDL3)
+# Bookmarks are Launcher profiles: the Launcher's profile code (no SDL) is
+# built in here too, so both read a bookmark the same way, with or without
+# the Launcher in the build.
+set(EB_LAUNCHER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../launcher/src)
+add_library(eb_profile STATIC ${EB_LAUNCHER_SRC}/profile.c ${EB_LAUNCHER_SRC}/lang.c)
+target_include_directories(eb_profile PUBLIC ${EB_LAUNCHER_SRC})
+target_link_libraries(gsplus-sdl PRIVATE eb_profile)
 if(SLIRP_FOUND)
     target_link_libraries(gsplus-sdl PRIVATE PkgConfig::SLIRP)
 endif()

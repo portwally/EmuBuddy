@@ -1,0 +1,246 @@
+# Bookmarks in EmuBuddy: plan
+
+Status: plan, decisions taken with Wally on 2026-12-11 (switch in place, shared
+with the Launcher, own battery RAM, start chooser with recent setups incl.
+unsaved ones, newest selected); phase 0 done.
+
+## 1. What we want
+
+A **Bookmarks** menu in EmuBuddy's menu bar that switches the running
+emulator to a ready-made IIgs: ROM, RAM, speed, the card in every slot, every
+disk in its drive, and its own battery RAM (Control Panel settings).
+EmuBuddy stays open; the IIgs inside does a **power-on start**, like turning
+a real IIgs off, changing the cards and disks, and turning it on again.
+It works with or without the Launcher. Started on its own, EmuBuddy first
+shows a **start chooser** with the last 10 setups and the bookmarks.
+
+A **Bookmark Editor** window makes, changes, copies and deletes bookmarks,
+and **Save Current Setup as Bookmark...** turns the machine you are running
+into one.
+
+## 2. Decisions
+
+1. **Switching happens inside the running EmuBuddy.** EmuBuddy is not
+   restarted. The settings change, then the IIgs does a power-on start from
+   the bookmark's startup disk. ROM, RAM and new cards only take effect from
+   power-on, so the IIgs has to start over.
+2. **A bookmark is a Launcher profile.** Same `.emubuddy-profile` files in
+   the same folder (`~/Library/Application Support/EmuBuddy/Profiles/`, or the
+   app-data folder on Windows/Linux). EmuBuddy reads and writes them itself;
+   the Launcher is not needed. A bookmark made in EmuBuddy appears in the
+   Launcher, and a Launcher game appears in the Bookmarks menu.
+3. **Each bookmark keeps its own battery RAM** in
+   `<name>.data/emubuddy.config`, as Launcher games already do. While a
+   bookmark runs, settings and battery RAM are saved there, and your normal
+   `~/emubuddy.config` is left alone.
+4. **"My Setup"** at the top of the list goes back to your normal
+   `~/emubuddy.config` machine the same way.
+
+## 3. What is there already (building blocks)
+
+All the pieces for switching in place already exist:
+
+| Part | Today | Where |
+|---|---|---|
+| Slots 1-4, 7, speech | Slots window Apply changes cards live; slot 7 or FujiNet reloads the ROMs and resets | `ui_slots.c: apply()` |
+| ROM file | `cfg_file_update_rom()` + `load_roms_init_memory()` | `config.c`, `sim65816.c` |
+| RAM size | `memory_ptr_init()` (called by `load_roms_init_memory`) reads `g_mem_size_exp` | `sim65816.c` |
+| Power-on start | Machine > Hard Reset = `load_roms_init_memory(); do_reset();` | `ui_app.c` |
+| Disks | `ui_eject_all()`, `drive_insert()`, `ui_insert_auto()` | `ui_drives.c` |
+| Speed | `set_limit()` (Speed menu) | `ui_app.c` |
+| Battery RAM | `clk_bram_set()`, written by `config_write_config_kegs_file()` | `clock.c`, `config.c` |
+| Shared folder | `ui_auto_share()` | `ui_drives.c` |
+| Window size, CRT, scanlines, full screen | View menu commands | `ui_app.c` |
+| Profile files | `profile_load/save`, `profile_build_args` | `launcher/src/profile.c` (no SDL) |
+| Command-line words to settings | `emubuddy_cli()` | `cli.c` |
+| Run-time menu list | recent disks (`menu_rebuild_recent`); Mac menu bar built from the same tables | `ui_app.c`, `ui_mac_menu.m` |
+
+## 4. How a switch works
+
+1. **Save the machine we leave.** Write its config (battery RAM, settings)
+   to its own file: the bookmark's `.data/emubuddy.config`, or
+   `~/emubuddy.config` for My Setup. Disks are flushed (as on eject).
+2. **Read the new bookmark.** Load the `.emubuddy-profile`, turn it into
+   settings with the same rules the Launcher uses (`profile_build_args`, then
+   the words go through EmuBuddy's own `emubuddy_cli` parser, so `extra`
+   options and every card name work exactly as on the command line). Then
+   read the bookmark's `.data/emubuddy.config` for battery RAM. A bookmark
+   without one starts with fresh battery RAM (or a copy of My Setup's; see
+   section 9).
+3. **Check first.** A missing disk or ROM file stops the switch with a
+   message ("Theos: disk theos.po not found"); the running machine is
+   untouched.
+4. **Apply.** Eject all, set ROM, RAM, speed, slots (the code of the Slots
+   window's Apply, moved into a function both use), insert the disks, shared
+   folder, window options; make the bookmark's config file the active one
+   (`config_set_config_kegs_name`).
+5. **Power-on start.** `load_roms_init_memory(); do_reset();` The title bar
+   and status bar show the bookmark's name; the menu shows a check mark.
+
+Before step 1 EmuBuddy asks "Switch to Theos? The running IIgs will be
+turned off." with a "Don't ask again" box (unsaved work in the IIgs is lost,
+like on a real power-off).
+
+A run started by the Launcher (with `-profile`) is just a run where a
+bookmark is already active; switching works the same.
+
+## 5. The menu
+
+New top-level menu between **Disks** and **Machine**, on the Mac menu bar and
+in the drawn bar on Windows/Linux:
+
+```
+Bookmarks
+  Save Current Setup as Bookmark...
+  Bookmark Editor...
+  Start Chooser...
+  ---------------------------------
+  My Setup                 (your normal emubuddy.config)
+  ---------------------------------
+  5 to 12
+  C64Can
+  Theos                    (check mark = running)
+  ...
+```
+
+- Sorted by name; up to 30 in the menu, the editor reaches the rest.
+- The list is read when the menu opens, so bookmarks made in the Launcher
+  while EmuBuddy runs appear at once.
+
+## 6. The Bookmark Editor window
+
+Drawn with EmuBuddy's own UI (like Slots and Drives).
+
+```
++-- Bookmarks ------------------------------------------------------+
+| [list]                | Name      [Theos                       ]  |
+|  5 to 12              | ROM       [ROM 03 (default)        ] [..] |
+|  C64Can               | RAM       [4 MB v]   Speed [2.8 MHz v]    |
+| >Theos                | Slot 1    [Empty v]  Slot 2 [Empty v]     |
+|                       | Slot 3    [Empty v]  Slot 4 [Mouse v]     |
+|                       | Slot 7    [SCSI v]   Speech [off v]       |
+|                       | 3.5" 1-2  [....................] [..][x]  |
+|                       | 5.25" 1-2 [....................] [..][x]  |
+|                       | Hard 1-7  [/Users/.../theos.po ] [..][x]  |
+|                       | CD-ROM, PC disk, Shared folder   [..][x]  |
+|                       | Window    [2x v] Full screen [ ] CRT [ ]  |
+|                       | Extra options [                       ]   |
+| [New] [Copy] [Delete] |                  [Revert] [Save] [Switch] |
++-------------------------------------------------------------------+
+```
+
+- The slot choices come from one shared table, also used by the Slots
+  window and the Launcher's edit window, so a new card is added once.
+- `..` opens the file browser; `x` empties the field. A missing file is red.
+- **Switch** = Save, then switch as in section 4.
+- Launcher-only keys (cover, description, plays) are kept as they are.
+- Delete moves the bookmark file and its `.data/` folder to the Trash.
+
+## 7. The start chooser
+
+When EmuBuddy is started on its own (double-click, Dock, Start menu: **no
+command-line options**), a start chooser opens before the IIgs is turned on.
+A start with options - the Launcher (it always passes `-profile` and more),
+a script, or a disk image opened from the Finder - skips it and starts as
+today.
+
+```
++-- Start EmuBuddy -------------------------------------------------+
+| Recent                                                            |
+| > Theos              today 14:02   ROM 03 · 4 MB · SCSI · theos.po |
+|   Setup of 10 Dec    yesterday     ROM 03 · 8 MB · CE GS · eyes.hdv|
+|   My Setup           8 Dec         ROM 03 · 8 MB · 2 disks         |
+|   ... (up to 10)                                                  |
+| Bookmarks                                                         |
+|   5 to 12   C64Can   Civilis   Conquer 3 Sandstorm   Theos  ...   |
+|                                                                   |
+| [x] Show this at start   [Save as Bookmark] [Edit] [New]  [Start] |
++-------------------------------------------------------------------+
+```
+
+- **Recent = the last 10 setups run, newest first, and the newest is
+  selected**, so Return just carries on where you stopped. Double-click or
+  Return starts the selection; Escape starts My Setup.
+- A recent entry is one of three things:
+  - a **bookmark** you ran (the entry points at its file);
+  - **My Setup** (your normal `~/emubuddy.config`);
+  - an **unsaved setup**: a run you changed by hand (slots, disks, RAM...)
+    and never saved as a bookmark. When EmuBuddy quits, or switches away
+    from it, it keeps a copy: a profile plus its battery RAM, in
+    `.../EmuBuddy/Recent/` (not in `Profiles/`, so the Launcher does not
+    list them). Its name is "Setup of <date time>".
+- **Save as Bookmark** turns an unsaved setup into a real bookmark (asks for
+  a name, moves its file and battery RAM into `Profiles/`).
+- The list is kept in `.../EmuBuddy/Recent/recent.txt` (path and time per
+  line). The same setup twice (same ROM, RAM, slots, disks) is one entry,
+  moved to the top. With more than 10, the oldest unsaved setup's files are
+  deleted (they are automatic copies; bookmarks are never deleted, they
+  just leave the list).
+- **Show this at start** off = EmuBuddy starts the newest recent setup
+  straight away, as today. Bookmarks > Start Chooser... opens it again and
+  has the same box.
+- Each line shows ROM, RAM, the notable cards and the startup disk, so
+  unsaved setups can be told apart.
+- Starting from the chooser is the first "switch" (section 4) done before
+  power-on: same code, nothing new to test twice.
+
+## 8. Phases
+
+**Phase 0 - shared profile code. ✅ (2026-12-11)** EmuBuddy builds the
+Launcher's `launcher/src/profile.c` and `lang.c` as its own small library
+(`eb_profile` in `emubuddy/src/CMakeLists.txt`), so it works with
+`-DEMUBUDDY_WITH_LAUNCHER=OFF` too; the files stay where they are and the
+Launcher is unchanged. New `emubuddy/src/bookmarks.c/.h`: the folder (same
+rule as the Launcher, `EMUBUDDY_PROFILES` included), the list sorted by name,
+each bookmark's `.data` folder and command line. Test aid
+`EMUBUDDY_BOOKMARKS_LOG=1` prints them at start. Checked: for copies of all
+33 of Wally's profiles EmuBuddy gives exactly the Launcher's command line;
+the Launcher's profile, lang and attract tests pass.
+
+**Phase 1 - switching engine.** `bookmark_switch(path)` doing section 4;
+the Slots window's Apply becomes a shared function; "My Setup". A test hook
+`EMUBUDDY_BOOKMARK=<name>@<frame>` switches during a headless run. Test:
+switch between scratch bookmarks with different ROM, RAM, slot 3/4/7 cards
+and disks; after each switch the IIgs boots the right disk, the cards answer
+(log), and battery RAM is written to the right file and comes back when
+switching back.
+
+**Phase 2 - Bookmarks menu.** The menu on Mac and drawn bar, check mark,
+the question, title/status bar name. Test with `EMUBUDDY_MENU` and window
+shots, and once by you in a real window.
+
+**Phase 3 - Save Current Setup as Bookmark.** Name question, reads the
+running machine into a profile, copies the battery RAM into `.data/`. Test:
+save, switch away, switch back: same slots, disks, RAM, speed, battery RAM.
+
+**Phase 4 - Bookmark Editor.** Section 6, with the shared slot table.
+Test with `EMUBUDDY_OPEN=bookmarks`, window shots, edit/save/reload; unknown
+keys survive.
+
+**Phase 5 - start chooser and recent setups.** Section 7: the chooser,
+`Recent/` with unsaved setups kept on quit and switch, `recent.txt`, Save as
+Bookmark, "Show this at start", Bookmarks > Start Chooser.... Test: start
+with no options in a scratch HOME (chooser shows, newest selected, Return
+starts it); start with options (no chooser); run an unsaved setup, quit,
+start again (it is first in Recent); 11 setups (oldest unsaved one deleted,
+bookmarks kept); Save as Bookmark (file moves to Profiles/, battery RAM
+with it).
+
+**Phase 6 - manual, README, CLI.md, release.** Bookmarks section with a
+picture, index, troubleshooting. Release (1.6.0) only when you say so.
+
+## 9. Tests (headless, on copies)
+
+- Scratch HOME and a scratch Profiles folder (`EMUBUDDY_PROFILES=dir`, as
+  the Launcher has); copies of disk images only; never your own profiles.
+- Each switch is checked for: ROM version, RAM size, every slot's card,
+  every drive's file, speed, battery RAM bytes in the right config file.
+- Many switches in a row (memory and open files do not grow).
+
+## 10. Still open (small, will ask when we get there)
+
+- A new bookmark with no battery RAM yet: start fresh, or copy My Setup's?
+  (Proposed: copy My Setup's, so the Control Panel looks as you are used to.)
+- Things that only change at program start (borderless window, high DPI,
+  software renderer) are not bookmark keys; if a bookmark's `extra` holds
+  one, EmuBuddy says it will apply next time.
