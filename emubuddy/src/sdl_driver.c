@@ -32,6 +32,7 @@
 void fujinet_run_stop(void);
 #include "localtalk.h"
 #include "cli.h"
+#include "bookmarks.h"
 extern int g_uthernet2_slot;
 void printer_vbl(void);
 extern int g_rom_version;
@@ -2137,6 +2138,7 @@ sdl_dev_snapshot(Window_info *win)
 		}
 	}
 	sdl_dev_keys(win, frames);
+	bookmarks_dev_tick(frames);	/* developer aid: EMUBUDDY_BOOKMARK */
 	if(sdl_dev_multisnap(win, frames)) {
 		g_quit_requested = 1;
 	}
@@ -2250,6 +2252,16 @@ sdl_scale_fits(int s)
 }
 
 /* View > Window Size: resize the window to s times the IIgs picture. */
+/* The window title again (a bookmark switch changes it). */
+void
+sdl_retitle(void)
+{
+	if(g_mainwin_info.window) {
+		SDL_SetWindowTitle(g_mainwin_info.window,
+			emubuddy_cli_title()[0] ? emubuddy_cli_title() : "EmuBuddy");
+	}
+}
+
 void
 sdl_set_window_scale(int s)
 {
@@ -2302,7 +2314,7 @@ sdl_apply_cli(void)
 	ui_auto_share();
 	ui_auto_bridge();
 	ui_helper_offer();
-	if(g_config_session_only) {
+	if(g_config_session_only && !g_config_bookmark) {
 		ui_message("This run only");
 	}
 }

@@ -18,6 +18,7 @@
 #include "cli.h"
 
 int	g_config_session_only = 0;	/* checked by config.c before saving */
+int	g_config_bookmark = 0;		/* a bookmark's own config file is in use: it is saved */
 
 static char	*g_out[512];
 static int	g_nout;
@@ -404,10 +405,43 @@ emubuddy_cli_title(void)
 	return "";
 }
 
+/* The name from -profile ("" = none). */
+const char *
+emubuddy_cli_profile(void)
+{
+	return g_profile;
+}
+
+/* Forget the last command line, so emubuddy_cli() can run again (a
+ * bookmark switch, bookmarks.c). */
+void
+emubuddy_cli_reset(void)
+{
+	extern int g_ui_hide_status;	/* ui.c */
+	int	i;
+
+	for(i = 0; i < g_nout; i++) {
+		free(g_out[i]);
+	}
+	g_nout = 0;
+	for(i = 0; i < g_nlater; i++) {
+		free(g_later_insert[i]);
+	}
+	g_nlater = 0;
+	for(i = 0; i < g_ncheck; i++) {
+		free(g_check[i]);
+	}
+	g_ncheck = 0;
+	g_win_w = g_win_h = g_scale = 0;
+	g_title[0] = g_profile[0] = g_quitshot[0] = 0;
+	g_ui_hide_status = 0;
+}
+
 int
 emubuddy_cli(int *pargc, char ***pargv)
 {
 	int	argc = *pargc, i, any = 0, save = 0, n, validate = 0, showconfig = 0;
+	int	cfg_given = 0;
 	char	**argv = *pargv, buf[1100];
 
 	g_nout = 0;
@@ -603,7 +637,9 @@ emubuddy_cli(int *pargc, char ***pargv)
 				return -1;
 			}
 			snprintf(buf, sizeof(buf), "%d", n * 1024 * 1024);
-			emit2("-mem", buf);
+			/* a setting, not -mem: then the default stays 8 MB and a
+			 * bookmark switch can set it again (bookmarks.c) */
+			emit2("-g_mem_size_exp", buf);
 		} else if(is(o, "-resolution")) {
 			if(sscanf(v, "%dx%d", &g_win_w, &g_win_h) != 2 ||
 						g_win_w < 320 || g_win_h < 240) {
@@ -646,6 +682,8 @@ emubuddy_cli(int *pargc, char ***pargv)
 			}
 			if(!is(o, "-cfg")) {
 				any = 1;
+			} else {
+				cfg_given = 1;
 			}
 			continue;
 		}
@@ -660,6 +698,9 @@ emubuddy_cli(int *pargc, char ***pargv)
 		exit(0);
 	}
 	g_config_session_only = any && !save;
+	/* the Launcher passes the profile's own config file: that file is the
+	 * bookmark's and is saved (battery RAM), ~/emubuddy.config is not */
+	g_config_bookmark = g_profile[0] && cfg_given;
 	g_out[g_nout] = NULL;
 	*pargc = g_nout;
 	*pargv = g_out;

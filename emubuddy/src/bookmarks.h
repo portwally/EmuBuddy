@@ -23,4 +23,17 @@ int		bookmarks_args(int i, const char *exe, char *buf, int bufsize,
  * command line at start. */
 void		bookmarks_log(void);
 
+/* Switch the running EmuBuddy to bookmark i (-1 = My Setup, the normal
+ * emubuddy.config): the machine we leave is saved, the new settings are
+ * read, the IIgs is powered on. Returns 0, or -1 (a message says why; the
+ * running machine is unchanged). */
+int		bookmarks_switch(int i);
+/* The running bookmark's name ("" = My Setup). */
+const char	*bookmarks_active(void);
+/* Index of the bookmark with that name, or -1. */
+int		bookmarks_find(const char *name);
+/* Developer aids: EMUBUDDY_BOOKMARKS_LOG and EMUBUDDY_BOOKMARK. */
+void		bookmarks_state_log(void);
+void		bookmarks_dev_tick(int frames);
+
 #endif

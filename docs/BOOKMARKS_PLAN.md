@@ -2,7 +2,7 @@
 
 Status: plan, decisions taken with Wally on 2026-12-11 (switch in place, shared
 with the Launcher, own battery RAM, start chooser with recent setups incl.
-unsaved ones, newest selected); phase 0 done.
+unsaved ones, newest selected); phases 0-1 done.
 
 ## 1. What we want
 
@@ -197,13 +197,40 @@ each bookmark's `.data` folder and command line. Test aid
 33 of Wally's profiles EmuBuddy gives exactly the Launcher's command line;
 the Launcher's profile, lang and attract tests pass.
 
-**Phase 1 - switching engine.** `bookmark_switch(path)` doing section 4;
-the Slots window's Apply becomes a shared function; "My Setup". A test hook
-`EMUBUDDY_BOOKMARK=<name>@<frame>` switches during a headless run. Test:
-switch between scratch bookmarks with different ROM, RAM, slot 3/4/7 cards
-and disks; after each switch the IIgs boots the right disk, the cards answer
-(log), and battery RAM is written to the right file and comes back when
-switching back.
+**Phase 1 - switching engine. ✅ (2026-12-11)** `bookmarks_switch(i)` in
+`bookmarks.c` (-1 = My Setup):
+1. the machine we leave is saved to its own file;
+2. the bookmark's command line goes through `emubuddy_cli()` again
+   (`emubuddy_cli_reset()` makes it re-runnable);
+3. power off: `iwm_reset()` stops a spinning drive (no "drive busy" wait),
+   all disks out, `config_clear_overrides()` + `config_reset_defaults()`
+   (every setting back to its start value, from the table's defaults);
+4. the bookmark's file is read (`config_seed_bookmark()` copies My Setup
+   into an empty one, without disks), its disk lines are skipped
+   (`g_cfg_skip_disk_lines`: disks come from the bookmark), then the
+   bookmark's settings on top;
+5. PC Transporter, ComputerEyes and Uthernet are set up again;
+6. `load_roms_init_memory(); do_reset();` (ROM, RAM size, slot 7 ROM);
+7. shared folders, window size (`sdl_set_window_scale`), full screen,
+   title.
+Missing disk/ROM/folder files stop the switch before anything changes.
+Saving: a bookmark run (switched to, or started by the Launcher with
+`-profile` and `-cfg`) now saves into the bookmark's own file
+(`g_config_bookmark`); `~/emubuddy.config` is not touched; other one-off
+command-line runs still save nothing. `-ramsize` is now a setting
+(`-g_mem_size_exp`), not `-mem`, so the 8 MB default stays the default.
+"My Setup" = the config found at start (`config_home_path()`).
+Test aids: `EMUBUDDY_BOOKMARK="name@frame;My Setup@frame;log@frame"`,
+`EMUBUDDY_BOOKMARKS_LOG=1` (prints `bmstate:` lines: ROM, RAM, speed,
+cards, disks, battery RAM checksum).
+Checked headless on copies: My Setup -> TestB (1 MB, 8 MHz, CE GS, slot 7
+empty, 3.5" disk) -> My Setup -> TestB -> TestA (4 MB, 2.8 MHz, Uthernet II,
+Mockingboard, SCSI + 3.5"): every value right after each switch, the right
+disk boots, a switch during booting works, battery RAM is per bookmark and
+My Setup gets its own back, My Setup's file keeps its settings, a missing
+disk stops the switch; a Launcher-style start copies My Setup into the
+empty bookmark file and saves there; `-ramsize 2M -mhz 8` alone still
+saves nothing.
 
 **Phase 2 - Bookmarks menu.** The menu on Mac and drawn bar, check mark,
 the question, title/status bar name. Test with `EMUBUDDY_MENU` and window

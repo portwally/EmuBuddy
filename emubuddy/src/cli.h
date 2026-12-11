@@ -14,11 +14,17 @@ void	emubuddy_cli_window(int *w, int *h, int *scale);
 int	emubuddy_cli_screen(void);
 /* Window title from -title / -profile ("" = default). */
 const char *emubuddy_cli_title(void);
+/* The name from -profile ("" = none). */
+const char *emubuddy_cli_profile(void);
+/* Forget the last command line so emubuddy_cli() can run again. */
+void	emubuddy_cli_reset(void);
 /* 1 when the Launcher started this EmuBuddy */
 int cli_from_launcher(void);
 /* File from -quitshot: a PNG of the screen is saved there when EmuBuddy quits ("" = none). */
 const char *emubuddy_cli_quitshot(void);
 /* 1 when settings came from the command line and must not be saved. */
 extern int	g_config_session_only;
+/* 1 when a bookmark's own config file is in use (it is saved). */
+extern int	g_config_bookmark;
 
 #endif

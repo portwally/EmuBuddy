@@ -104,6 +104,8 @@ const char *g_config_kegs_name_list[] = {
 };
 
 int	g_highest_smartport_unit = -1;
+int	g_cfg_skip_disk_lines = 0;	/* EmuBuddy: reading a bookmark's own file */
+extern int g_config_bookmark;		/* cli.c */
 int	g_reparse_delay = 0;
 int	g_user_page2_shadow = 1;
 
@@ -799,13 +801,154 @@ void
 config_init()
 {
 	config_init_menus(g_cfg_main_menu);
+	config_find_home();		/* EmuBuddy: "My Setup" for bookmarks */
 
 	// Find the emubuddy.config file
 	if(g_config_kegs_name[0] == 0) {
 		cfg_find_config_kegs_file();
 	}
 
+	if(g_config_bookmark) {
+		/* a bookmark's own file (started by the Launcher): its first
+		 * start takes My Setup's settings; its disks come from the
+		 * bookmark, not from the file */
+		config_seed_bookmark(g_config_kegs_name);
+		g_cfg_skip_disk_lines = 1;
+	}
 	config_parse_config_kegs_file();
+	g_cfg_skip_disk_lines = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* EmuBuddy bookmarks (docs/BOOKMARKS_PLAN.md): a bookmark has its own
+ * config file; "My Setup" is the normal emubuddy.config. */
+
+static char	g_config_home_path[CFG_PATH_MAX];
+
+static void
+cfg_make_absolute(char *path, int maxlen)
+{
+	char	tmp[CFG_PATH_MAX], cwd[CFG_PATH_MAX];
+
+	if(path[0] == 0 || path[0] == '/' || path[0] == '\\' ||
+							path[1] == ':') {
+		return;
+	}
+	if(!getcwd(cwd, sizeof(cwd))) {
+		return;
+	}
+	snprintf(tmp, sizeof(tmp), "%s/%s", cwd, path);
+	cfg_strncpy(path, tmp, maxlen);
+}
+
+void
+config_find_home(void)
+{
+	char	save[sizeof(g_config_kegs_name)];
+
+	if(g_config_kegs_name[0] && !g_config_bookmark) {
+		/* -cfg file, no bookmark: that file is the user's setup */
+		cfg_strncpy(g_config_home_path, g_config_kegs_name,
+						sizeof(g_config_home_path));
+	} else {
+		cfg_strncpy(save, g_config_kegs_name, sizeof(save));
+		cfg_find_config_kegs_file();
+		cfg_strncpy(g_config_home_path, g_config_kegs_name,
+						sizeof(g_config_home_path));
+		cfg_strncpy(g_config_kegs_name, save,
+						sizeof(g_config_kegs_name));
+	}
+	cfg_make_absolute(g_config_home_path, sizeof(g_config_home_path));
+	printf("My Setup is %s\n", g_config_home_path);
+}
+
+const char *
+config_home_path(void)
+{
+	return g_config_home_path;
+}
+
+/* A disk line ("s7d1 = ...") or a PC Transporter disk: these come from the
+ * bookmark, never from a copied or saved file. */
+static int
+cfg_is_disk_line(const char *buf)
+{
+	while(*buf == ' ' || *buf == '\t') {
+		buf++;
+	}
+	if(buf[0] == 's' && buf[1] >= '5' && buf[1] <= '7' && buf[2] == 'd') {
+		return 1;
+	}
+	return !strncmp(buf, "g_pct_flop", 10);
+}
+
+/* dest empty or missing: copy My Setup's settings and battery RAM into it,
+ * without its disks. */
+void
+config_seed_bookmark(const char *dest)
+{
+	struct stat st;
+	FILE	*in, *out;
+	char	line[4096];
+
+	if(stat(dest, &st) == 0 && st.st_size > 0) {
+		return;
+	}
+	out = fopen(dest, "w");
+	if(!out) {
+		printf("Can't write %s\n", dest);
+		return;
+	}
+	in = fopen(g_config_home_path, "r");
+	fprintf(out, "# EmuBuddy bookmark settings, first copied from %s\n",
+							g_config_home_path);
+	while(in && fgets(line, sizeof(line), in)) {
+		if(!cfg_is_disk_line(line)) {
+			fputs(line, out);
+		}
+	}
+	if(in) {
+		fclose(in);
+	}
+	fclose(out);
+	printf("Bookmark settings %s copied from My Setup\n", dest);
+}
+
+/* Every setting back to its value at start-up, before any file was read. */
+void
+config_reset_defaults(void)
+{
+	Cfg_defval *defptr;
+	Cfg_menu *menuptr;
+	int	i;
+
+	for(i = 0; i < g_cfg_defval_index; i++) {
+		defptr = &(g_cfg_defvals[i]);
+		menuptr = defptr->menuptr;
+		switch(menuptr->cfgtype) {
+		case CFGTYPE_INT:
+			cfg_int_update((int *)menuptr->ptr, defptr->intval);
+			break;
+		case CFGTYPE_FILE:
+		case CFGTYPE_STR:
+			cfg_file_update_ptr(menuptr->ptr,
+				defptr->strval ? defptr->strval : "", 0);
+			break;
+		}
+	}
+}
+
+/* Forget the command-line settings (a bookmark brings its own). */
+void
+config_clear_overrides(void)
+{
+	int	i;
+
+	for(i = 0; i < g_cfg_argv_num_overrides; i++) {
+		free(g_cfg_argv_overrides[i]);
+		g_cfg_argv_overrides[i] = 0;
+	}
+	g_cfg_argv_num_overrides = 0;
 }
 
 void
@@ -1753,6 +1896,9 @@ cfg_parse_one_line(char *buf, int line)
 		if((buf[pos] == 's') && (buf[pos+2] == 'd') &&
 					(c >= '5' && c <= '7')) {
 			// looks like s5d1 through s7d15, parse that
+			if(g_cfg_skip_disk_lines && line < 1000) {
+				return;		/* EmuBuddy bookmark: disks from the bookmark */
+			}
 			cfg_parse_sxdx(buf, pos, len);
 			return;
 		}
@@ -1779,6 +1925,10 @@ cfg_parse_one_line(char *buf, int line)
 		pos++;
 	}
 	buf[pos] = 0;
+	if(g_cfg_skip_disk_lines && line < 1000 &&
+					!strncmp(nameptr, "g_pct_flop", 10)) {
+		return;			/* EmuBuddy bookmark: disks from the bookmark */
+	}
 	if(strcmp(nameptr, "rom") == 0) {
 		// Translate argument of "-rom" to "g_cfg_rom_path"
 		nameptr = "g_cfg_rom_path";
@@ -1967,6 +2117,7 @@ config_generate_config_kegs_name(char *outstr, int maxlen, Disk *dsk,
 }
 
 extern int g_config_session_only;
+extern int g_config_bookmark;		/* cli.c: a bookmark's own file is in use */
 
 char *
 config_write_config_kegs_file(int get_status)
@@ -1979,9 +2130,10 @@ config_write_config_kegs_file(int get_status)
 	int	defval, curval, type, slot, drive;
 	int	i;
 
-	if(g_config_session_only) {
+	if(g_config_session_only && !g_config_bookmark) {
 		/* EmuBuddy: started with command-line settings; this run's
-		 * changes are not saved (use -save to keep them). */
+		 * changes are not saved (use -save to keep them). A bookmark
+		 * run saves into the bookmark's own file. */
 		g_config_kegs_update_needed = 0;
 		return 0;
 	}
