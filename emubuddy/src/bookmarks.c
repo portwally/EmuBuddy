@@ -461,7 +461,8 @@ bookmarks_state_log(void)
 }
 
 /* Developer aid: EMUBUDDY_BOOKMARK="name@frame;..." switches at that frame
- * ("My Setup" = your normal setup, "log" prints the machine). */
+ * ("My Setup" = your normal setup, "log" prints the machine, "save:name"
+ * saves the running machine as bookmark name). */
 void
 bookmarks_dev_tick(int frames)
 {
@@ -473,6 +474,13 @@ bookmarks_dev_tick(int frames)
 		if(f == frames) {
 			if(!strcmp(name, "log")) {
 				bookmarks_state_log();
+			} else if(!strncmp(name, "save:", 5)) {
+				char	err[1500];
+
+				if(bookmarks_save_current(name + 5, err,
+							sizeof(err)) != 0) {
+					printf("bookmarks: %s\n", err);
+				}
 			} else {
 				bookmarks_switch_name(strcmp(name, "My Setup") ?
 								name : NULL);
@@ -563,4 +571,188 @@ bookmarks_set_noask(int on)
 	bm_settings_path(path, sizeof(path));
 	snprintf(text, sizeof(text), "# EmuBuddy bookmarks\nnoask = %d\n", g_noask);
 	SDL_SaveFile(path, text, strlen(text));
+}
+
+/* ------------------------------------------------------------------ */
+/* Save Current Setup as Bookmark (docs/BOOKMARKS_PLAN.md phase 3) */
+
+extern int	g_fujinet, g_mb_speech, g_fullscreen, g_crt;
+extern int	g_scanline_simulator, g_ui_hide_status;
+extern char	*g_cfg_rom_path, *g_hsscsi_rom, *g_pct_flop1;
+void	ui_auto_share_path(char *path, int n);
+
+/* The file for a bookmark called name (the Launcher's rule). */
+void
+bookmarks_file_for(const char *name, char *out, int n)
+{
+	char	clean[200];
+	int	k = 0;
+
+	for(; *name && k < 150; name++) {
+		clean[k++] = strchr("/\\:*?\"<>|", *name) ? '_' : *name;
+	}
+	clean[k] = 0;
+	snprintf(out, (size_t)n, "%s/%s.emubuddy-profile", bookmarks_dir(),
+					clean[0] ? clean : "bookmark");
+}
+
+/* Set key, or clear it if it was there and v is empty (no new empty keys). */
+static void
+bm_set(Profile *p, const char *key, const char *v)
+{
+	if(v[0] || profile_get(p, key)[0]) {
+		profile_set(p, key, v);
+	}
+}
+
+static const char *
+bm_disk(int slot, int drive)
+{
+	Disk	*d = iwm_get_dsk_from_slot_drive(slot, drive);
+
+	/* a shared folder is a disk too; it is stored as "share" */
+	if(!d || d->fd < 0 || !d->name_ptr || d->dynapro_info_ptr) {
+		return "";
+	}
+	return d->name_ptr;
+}
+
+int
+bookmarks_save_current(const char *name, char *err, int errsize)
+{
+	static Profile	p;
+	char		path[1300], data[1400], cfg[1500], v[64], key[16];
+	char		save_name[1100], autodir[1300];
+	const char	*share = "";
+	int		i, so, bm, slot, d, nd;
+	static const char *s1[] = { "none", "modem", NULL, NULL, "imagewriter",
+							"postscript" };
+
+	if(!name[0] || name[0] == '.') {
+		snprintf(err, (size_t)errsize, "give the bookmark a name");
+		return -1;
+	}
+	if(strpbrk(name, "/\\:*?\"<>|")) {	/* its folder is named after it */
+		snprintf(err, (size_t)errsize,
+			"a bookmark name can't have / \\ : * ? \" < > |");
+		return -1;
+	}
+	SDL_CreateDirectory(bookmarks_dir());
+	bookmarks_file_for(name, path, sizeof(path));
+	if(profile_load(&p, path) != 0) {	/* new; else keep cover etc. */
+		profile_init(&p);
+	}
+	profile_set(&p, "name", name);
+
+	/* the machine */
+	if(g_cfg_rom_path && is_abs(g_cfg_rom_path)) {
+		profile_set(&p, "rom", g_cfg_rom_path);
+	} else {
+		bm_set(&p, "rom", "");		/* found as EmuBuddy finds it */
+	}
+	snprintf(v, sizeof(v), "%uM", (unsigned)(g_mem_size_exp >> 20));
+	profile_set(&p, "ramsize", v);
+	if(g_limit_speed == 0) {
+		snprintf(v, sizeof(v), "max");
+	} else if(g_limit_speed == 1) {
+		snprintf(v, sizeof(v), "1");
+	} else if(g_limit_speed == 2) {
+		snprintf(v, sizeof(v), "2.8");
+	} else {
+		snprintf(v, sizeof(v), "%d", g_zip_speed_mhz);
+	}
+	profile_set(&p, "mhz", v);
+
+	/* the slots */
+	for(i = 0; i < 2; i++) {
+		const char *card = (g_serial_cfg[i] >= 0 && g_serial_cfg[i] <= 5) ?
+					s1[g_serial_cfg[i]] : NULL;
+
+		if(i == 1 && g_fujinet && g_fujinet_slot == 2) {
+			card = "fujinet";
+		}
+		snprintf(key, sizeof(key), "sl%d", i + 1);
+		if(card) {
+			profile_set(&p, key, card);
+		}			/* else: a setting slots can't name; kept in its file */
+	}
+	profile_set(&p, "sl3", g_uthernet2_slot == 3 ? "uthernet2" :
+		g_secondsight ? "secondsight" : g_ceyes2_slot == 3 ? "ceyes2" :
+		g_ceyesgs_slot == 3 ? "ceyesgs" : g_voc_enable ? "voc" : "none");
+	profile_set(&p, "sl4", g_slot4_mockingboard == 1 ? "mockingboard" :
+		g_slot4_mockingboard == 2 ? "phasor" :
+		g_uthernet2_slot == 4 ? "uthernet2" :
+		g_pctransporter_slot == 4 ? "pctransporter" : "none");
+	profile_set(&p, "sl7", g_slot7_scsi == 2 ? "hsscsi" :
+				g_slot7_scsi == 1 ? "scsi" : "none");
+	snprintf(v, sizeof(v), "%d", g_mb_speech);
+	bm_set(&p, "mbspeech", (g_mb_speech && g_slot4_mockingboard) ? v : "");
+	bm_set(&p, "fujinet", g_fujinet ? "on" : "");
+	bm_set(&p, "hsscsirom", (g_slot7_scsi == 2 && g_hsscsi_rom) ?
+							g_hsscsi_rom : "");
+
+	/* the disks */
+	bm_set(&p, "flop1", bm_disk(6, 0));
+	bm_set(&p, "flop2", bm_disk(6, 1));
+	bm_set(&p, "flop3", bm_disk(5, 0));
+	bm_set(&p, "flop4", bm_disk(5, 1));
+	for(i = 1; i <= 7; i++) {
+		snprintf(key, sizeof(key), "hard%d", i);
+		bm_set(&p, key, bm_disk(7, i - 1));
+	}
+	bm_set(&p, "cdrom", "");		/* the CD is hard7 now */
+	bm_set(&p, "pcflop1", (g_pctransporter_slot && g_pct_flop1) ?
+							g_pct_flop1 : "");
+	ui_auto_share_path(autodir, sizeof(autodir));
+	for(slot = 5; slot <= 7 && !share[0]; slot++) {
+		nd = (slot == 7) ? MAX_C7_DISKS : 2;
+		for(d = 0; d < nd; d++) {
+			Disk *dk = iwm_get_dsk_from_slot_drive(slot, d);
+
+			if(dk && dk->fd >= 0 && dk->dynapro_info_ptr &&
+					dk->name_ptr && strcmp(dk->name_ptr, autodir)) {
+				share = dk->name_ptr;	/* not the automatic one */
+				break;
+			}
+		}
+	}
+	bm_set(&p, "share", share);
+
+	/* the window */
+	snprintf(v, sizeof(v), "%d", g_window_scale);
+	profile_set(&p, "scale", v);
+	profile_set(&p, "fullscreen", g_fullscreen ? "1" : "0");
+	profile_set(&p, "crt", g_crt ? "1" : "0");
+	profile_set(&p, "statusbar", g_ui_hide_status ? "0" : "1");
+	snprintf(v, sizeof(v), "%d", g_scanline_simulator);
+	bm_set(&p, "scanlines", g_scanline_simulator ? v : "");
+
+	/* its own folder (made first: a name the system can't use as a folder
+	 * stops here, before anything is written) */
+	snprintf(data, sizeof(data), "%s/%s.data", bookmarks_dir(), name);
+	SDL_CreateDirectory(data);
+	if(!bm_exists(data, 1)) {
+		snprintf(err, (size_t)errsize, "can't make the folder %s", data);
+		return -1;
+	}
+	if(profile_save(&p, path) != 0) {
+		snprintf(err, (size_t)errsize, "can't write %s", path);
+		return -1;
+	}
+
+	/* the folder gets the running machine's settings and battery RAM */
+	snprintf(cfg, sizeof(cfg), "%s/emubuddy.config", data);
+	snprintf(save_name, sizeof(save_name), "%s", g_config_kegs_name);
+	so = g_config_session_only;
+	bm = g_config_bookmark;
+	g_config_session_only = 0;
+	config_set_config_kegs_name(cfg);
+	config_write_config_kegs_file(0);
+	config_set_config_kegs_name(save_name);
+	g_config_session_only = so;
+	g_config_bookmark = bm;
+	g_config_kegs_update_needed = 1;	/* the running file is saved too */
+	bookmarks_scan();
+	printf("bookmarks: saved %s\n", path);
+	return 0;
 }

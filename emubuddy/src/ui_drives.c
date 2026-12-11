@@ -1353,10 +1353,25 @@ ui_install_receive(void)
 
 extern int	g_auto_share;
 
+/* The folder the automatic shared folder uses ("Documents/EmuBuddy Files"). */
+void
+ui_auto_share_path(char *path, int n)
+{
+	const char	*docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+
+	if(!docs) {
+		docs = SDL_GetUserFolder(SDL_FOLDER_HOME);
+	}
+	if(getenv("EMUBUDDY_AUTOSHARE_DIR")) {		/* test aid */
+		snprintf(path, (size_t)n, "%s", getenv("EMUBUDDY_AUTOSHARE_DIR"));
+	} else {
+		snprintf(path, (size_t)n, "%sEmuBuddy Files", docs ? docs : "");
+	}
+}
+
 void
 ui_auto_share(void)
 {
-	const char	*docs;
 	char		path[1300], readme[1400];
 	SDL_PathInfo	info;
 	int		fresh;
@@ -1371,15 +1386,7 @@ ui_auto_share(void)
 	if(!g_auto_share || !g_slot7_scsi || shared_root()) {
 		return;
 	}
-	docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
-	if(!docs) {
-		docs = SDL_GetUserFolder(SDL_FOLDER_HOME);
-	}
-	if(getenv("EMUBUDDY_AUTOSHARE_DIR")) {		/* test aid */
-		snprintf(path, sizeof(path), "%s", getenv("EMUBUDDY_AUTOSHARE_DIR"));
-	} else {
-		snprintf(path, sizeof(path), "%sEmuBuddy Files", docs ? docs : "");
-	}
+	ui_auto_share_path(path, sizeof(path));
 	fresh = !SDL_GetPathInfo(path, &info);
 	if(!SDL_CreateDirectory(path)) {
 		return;

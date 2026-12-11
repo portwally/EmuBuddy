@@ -76,6 +76,7 @@ enum {
 	CMD_BM_MYSETUP = 70,		/* Bookmarks menu */
 	CMD_BM_ASK = 71,
 	CMD_BM_MORE = 72,
+	CMD_BM_SAVE = 73,
 	CMD_BM0 = 100,			/* 100..139: the bookmarks */
 };
 #define N_BM_MENU	40
@@ -98,7 +99,8 @@ static void	bm_list_open(void);
 /* The menu's own copy of the names: a command names the bookmark the user
  * saw, even if the folder is read again before it runs. */
 static char	g_bm_menu_names[N_BM_MENU][200];
-static UiMenuItem bm_items[2 + N_BM_MENU + 5] = {
+static void	bm_save_open(void);
+static UiMenuItem bm_items[2 + N_BM_MENU + 7] = {
 	{ "My Setup", CMD_BM_MYSETUP, NULL, 0 },
 };
 static const UiMenuItem file_items[] = {
@@ -722,6 +724,8 @@ app_command(int id)
 			ui_recent_activate(id - CMD_RECENT0);
 		} else if(id == CMD_BM_ASK) {
 			bookmarks_set_noask(!bookmarks_noask());
+		} else if(id == CMD_BM_SAVE) {
+			bm_save_open();
 		} else if(id == CMD_BM_MORE) {
 			bm_list_open();
 		} else if(id == CMD_BM_MYSETUP) {
@@ -874,13 +878,15 @@ menu_rebuild_bookmarks(void)
 	show = n < N_BM_MENU ? n : N_BM_MENU;
 	if(!mac_native_menu_on()) {
 		/* the drawn menu does not scroll: what fits under the bar,
-		 * less My Setup, More..., Ask and three separators */
-		int fit = ui_menu_rows_fit() - 5;
+		 * less Save..., My Setup, More..., Ask and four separators */
+		int fit = ui_menu_rows_fit() - 7;
 
 		if(show > fit) {
 			show = fit > 0 ? fit : 0;
 		}
 	}
+	bm_item(k++, "Save Current Setup as Bookmark...", CMD_BM_SAVE, 0);
+	bm_item(k++, "", 0, UI_MI_SEP);
 	bm_item(k++, "My Setup", CMD_BM_MYSETUP, 0);
 	bm_item(k++, "", 0, UI_MI_SEP);
 	if(n == 0) {
@@ -959,6 +965,58 @@ bm_request(const char *name)
 	g_bm_ask_win.draw = bm_ask_draw;
 	ui_window_center(&g_bm_ask_win);
 	ui_window_open(&g_bm_ask_win);
+}
+
+/* "Save Current Setup as Bookmark...": asks for the name */
+static UiWindow	g_bm_save_win;
+static char	g_bm_save_name[150];
+
+static void
+bm_save_draw(UiWindow *win, int cx, int cy)
+{
+	char	path[1300], err[1400];
+	int	bw = 90, by = win->h - UI_TITLE_H - 36, r, go;
+	int	exists;
+
+	ui_draw_text(cx + 16, cy + 12, "Name of the bookmark:", UI_BLACK);
+	r = ui_textfield(win, cx, cy, 16, 32, win->w - 2 - 32, g_bm_save_name,
+						sizeof(g_bm_save_name));
+	bookmarks_file_for(g_bm_save_name, path, sizeof(path));
+	exists = g_bm_save_name[0] && SDL_GetPathInfo(path, NULL);
+	ui_draw_text(cx + 16, cy + 60, exists ?
+		"A bookmark with this name is there: it is replaced" :
+		"Slots, disks, RAM, speed and battery RAM are saved", UI_GREY);
+	if(ui_button(win, cx, cy, win->w - 2 - 2 * bw - 26, by, bw, 24,
+							"Cancel", 1)) {
+		ui_window_close(win);
+		return;
+	}
+	go = ui_button(win, cx, cy, win->w - 2 - bw - 16, by, bw, 24,
+			exists ? "Replace" : "Save", g_bm_save_name[0] != 0);
+	if((go || r == 2) && g_bm_save_name[0]) {
+		if(bookmarks_save_current(g_bm_save_name, err, sizeof(err)) != 0) {
+			ui_message("%s", err);
+			return;
+		}
+		ui_window_close(win);
+		ui_message("Saved as bookmark %s", g_bm_save_name);
+	}
+}
+
+static void
+bm_save_open(void)
+{
+	/* the running bookmark's name: Save updates it */
+	snprintf(g_bm_save_name, sizeof(g_bm_save_name), "%s", bookmarks_active());
+	snprintf(g_bm_save_win.title, sizeof(g_bm_save_win.title), "Save as Bookmark");
+	g_bm_save_win.w = 400;
+	g_bm_save_win.h = 150;
+	g_bm_save_win.closable = 1;
+	g_bm_save_win.modal = 1;
+	g_bm_save_win.draw = bm_save_draw;
+	ui_window_center(&g_bm_save_win);
+	ui_window_open(&g_bm_save_win);
+	ui_textfield_focus(&g_bm_save_win, g_bm_save_name, sizeof(g_bm_save_name));
 }
 
 /* "More Bookmarks...": all of them in a list (the drawn menu shows only
@@ -1138,6 +1196,12 @@ ui_app_init(SDL_Window *w, SDL_Renderer *r)
 	if(t && !strcmp(t, "browser")) app_command(CMD_BROWSER);
 	if(t && !strncmp(t, "bmask:", 6)) {	/* the switch question */
 		bm_request(strcmp(t + 6, "My Setup") ? t + 6 : "");
+	}
+	if(t && !strncmp(t, "bmsave", 6)) {	/* Save as Bookmark ("bmsave:name") */
+		bm_save_open();
+		if(t[6] == ':') {
+			snprintf(g_bm_save_name, sizeof(g_bm_save_name), "%s", t + 7);
+		}
 	}
 	if(t && !strcmp(t, "bmlist")) {		/* More Bookmarks... */
 		bm_list_open();

@@ -134,6 +134,13 @@ int	ui_segment(UiWindow *win, int cx, int cy, int x, int y, int w, int h,
 /* 1 once when a press inside the rect turns into a drag. */
 int	ui_drag_started(UiWindow *win, int cx, int cy, int x, int y, int w, int h);
 void	ui_reset_press(void);
+/* One-line text field of width w (18 high) editing buf (cap bytes, UTF-8).
+ * Clicking it gives it the keyboard; returns 1 on that click, 2 when Return
+ * is pressed in it. Escape closes a closable window. */
+int	ui_textfield(UiWindow *win, int cx, int cy, int x, int y, int w,
+		char *buf, int cap);
+/* Give a text field the keyboard (e.g. when its window opens). */
+void	ui_textfield_focus(UiWindow *win, char *buf, int cap);
 /* Invisible click area. Returns 1 when the user clicks it. */
 int	ui_hit(UiWindow *win, int cx, int cy, int x, int y, int w, int h);
 /* Vertical scroll bar at (x,y), SB width 14, height h. Scrolls *top within

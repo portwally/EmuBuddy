@@ -21,6 +21,10 @@ static int	g_lw, g_lh;			/* logical size, last draw */
 
 /* Pointer / input state. Edges are set by events and cleared after a draw. */
 static float	g_mx = -1, g_my = -1;
+/* the text field that has the keyboard (ui_textfield) */
+static char	*g_tf_buf;
+static int	g_tf_cap, g_tf_caret, g_tf_enter;
+static UiWindow	*g_tf_win;
 static int	g_down, g_pressed, g_released, g_dblclick;
 static float	g_wheel;
 static int	g_press_owned;		/* the current press began on the UI */
@@ -197,6 +201,10 @@ ui_window_close(UiWindow *w)
 		g_nwins--;
 	}
 	w->open = 0;
+	if(g_tf_win == w) {
+		g_tf_buf = NULL;	/* its text field loses the keyboard */
+		g_tf_win = NULL;
+	}
 	if(g_cap_win == w) {
 		g_cap = CAP_NONE;
 		g_cap_win = NULL;
@@ -614,6 +622,183 @@ handle_mouse(SDL_Event *ev)
 	return 0;
 }
 
+/* ---- text field ---- */
+
+static int
+tf_next(const char *s, int i)
+{
+	if(!s[i]) {
+		return i;
+	}
+	i++;
+	while(((unsigned char)s[i] & 0xc0) == 0x80) {
+		i++;
+	}
+	return i;
+}
+
+static int
+tf_prev(const char *s, int i)
+{
+	if(i <= 0) {
+		return 0;
+	}
+	i--;
+	while(i > 0 && ((unsigned char)s[i] & 0xc0) == 0x80) {
+		i--;
+	}
+	return i;
+}
+
+/* width of s[from..to) */
+static int
+tf_span(const char *s, int from, int to)
+{
+	char	tmp[700];
+	int	n = to - from;
+
+	if(n <= 0) {
+		return 0;
+	}
+	if(n >= (int)sizeof(tmp)) {
+		n = (int)sizeof(tmp) - 1;
+	}
+	memcpy(tmp, s + from, (size_t)n);
+	tmp[n] = 0;
+	return ui_text_width(tmp);
+}
+
+static void
+tf_insert(const char *text)
+{
+	int	len = (int)strlen(g_tf_buf), m = 0;
+	char	clean[700];
+
+	for(; *text && m < (int)sizeof(clean) - 1; text++) {
+		if((unsigned char)*text >= 32) {	/* no control characters */
+			clean[m++] = *text;
+		}
+	}
+	clean[m] = 0;
+	if(len + m >= g_tf_cap) {
+		return;
+	}
+	memmove(g_tf_buf + g_tf_caret + m, g_tf_buf + g_tf_caret,
+						(size_t)(len - g_tf_caret + 1));
+	memcpy(g_tf_buf + g_tf_caret, clean, (size_t)m);
+	g_tf_caret += m;
+}
+
+static void
+tf_key(const SDL_Event *ev)
+{
+	SDL_Keycode	k = ev->key.key;
+	int		len = (int)strlen(g_tf_buf), n;
+	int		cmd = (ev->key.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) != 0;
+
+	if(g_tf_caret > len) {
+		g_tf_caret = len;
+	}
+	if(k == SDLK_BACKSPACE) {
+		n = tf_prev(g_tf_buf, g_tf_caret);
+		memmove(g_tf_buf + n, g_tf_buf + g_tf_caret,
+						(size_t)(len - g_tf_caret + 1));
+		g_tf_caret = n;
+	} else if(k == SDLK_DELETE) {
+		n = tf_next(g_tf_buf, g_tf_caret);
+		memmove(g_tf_buf + g_tf_caret, g_tf_buf + n, (size_t)(len - n + 1));
+	} else if(k == SDLK_LEFT) {
+		g_tf_caret = cmd ? 0 : tf_prev(g_tf_buf, g_tf_caret);
+	} else if(k == SDLK_RIGHT) {
+		g_tf_caret = cmd ? len : tf_next(g_tf_buf, g_tf_caret);
+	} else if(k == SDLK_HOME) {
+		g_tf_caret = 0;
+	} else if(k == SDLK_END) {
+		g_tf_caret = len;
+	} else if(k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+		g_tf_enter = 1;		/* ui_textfield returns 2 */
+	} else if(k == SDLK_ESCAPE) {
+		UiWindow *w = g_tf_win;
+
+		g_tf_buf = NULL;
+		g_tf_win = NULL;
+		if(w && w->closable) {
+			ui_window_close(w);
+		}
+	} else if(k == SDLK_V && cmd) {
+		char *t = SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;
+
+		if(t) {
+			tf_insert(t);
+		}
+		SDL_free(t);
+	} else if(k == SDLK_A && cmd) {
+		g_tf_caret = len;
+	}
+}
+
+void
+ui_textfield_focus(UiWindow *win, char *buf, int cap)
+{
+	g_tf_buf = buf;
+	g_tf_cap = cap;
+	g_tf_win = win;
+	g_tf_caret = (int)strlen(buf);
+	g_tf_enter = 0;
+}
+
+int
+ui_textfield(UiWindow *win, int cx, int cy, int x, int y, int w, char *buf,
+								int cap)
+{
+	int	focused = (g_tf_buf == buf), len = (int)strlen(buf), caret;
+	int	s = 0, e;
+	char	vis[700];
+
+	if(focused && g_tf_caret > len) {
+		g_tf_caret = len;
+	}
+	caret = focused ? g_tf_caret : len;
+	ui_fill(cx + x, cy + y, w, 18, UI_WHITE);
+	ui_frame(cx + x, cy + y, w, 18, focused ? 0x2040C0 : UI_BLACK);
+	while(s < caret && tf_span(buf, s, caret) > w - 14) {
+		s = tf_next(buf, s);	/* scroll so the cursor shows */
+	}
+	e = s;
+	while(buf[e] && tf_span(buf, s, tf_next(buf, e)) <= w - 8 &&
+			tf_next(buf, e) - s < (int)sizeof(vis) - 1) {
+		e = tf_next(buf, e);
+	}
+	memcpy(vis, buf + s, (size_t)(e - s));
+	vis[e - s] = 0;
+	ui_draw_text(cx + x + 4, cy + y + 1, vis, UI_BLACK);
+	if(focused && (SDL_GetTicks() / 500) % 2 == 0) {
+		ui_fill(cx + x + 4 + tf_span(buf, s, caret), cy + y + 3, 1, 12,
+								UI_BLACK);
+	}
+	if(ui_hit(win, cx, cy, x, y, w, 18)) {
+		int	k = s, best = s;
+
+		while(k < e) {		/* the gap nearest to the click */
+			int nk = tf_next(buf, k);
+			int mid = (tf_span(buf, s, k) + tf_span(buf, s, nk)) / 2;
+
+			if(g_mx - (cx + x + 4) >= mid) {
+				best = nk;
+			}
+			k = nk;
+		}
+		ui_textfield_focus(win, buf, cap);
+		g_tf_caret = best;
+		return 1;
+	}
+	if(focused && g_tf_enter) {
+		g_tf_enter = 0;
+		return 2;
+	}
+	return 0;
+}
+
 int
 ui_handle_event(SDL_Event *ev)
 {
@@ -625,6 +810,12 @@ ui_handle_event(SDL_Event *ev)
 		return handle_mouse(ev);
 	case SDL_EVENT_KEY_DOWN:
 	case SDL_EVENT_KEY_UP:
+		if(g_tf_buf) {
+			if(ev->type == SDL_EVENT_KEY_DOWN) {
+				tf_key(ev);
+			}
+			return 1;		/* typing goes to the field */
+		}
 		if(ev->key.scancode == SDL_SCANCODE_F4) {
 			return 1;		/* the old text config panel is gone */
 		}
@@ -648,6 +839,10 @@ ui_handle_event(SDL_Event *ev)
 		}
 		return ui_is_modal();
 	case SDL_EVENT_TEXT_INPUT:
+		if(g_tf_buf) {
+			tf_insert(ev->text.text);
+			return 1;
+		}
 		return ui_is_modal();
 	case SDL_EVENT_DROP_BEGIN:
 	case SDL_EVENT_DROP_POSITION:

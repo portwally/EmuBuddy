@@ -288,9 +288,38 @@ in extra, a `.data` that is a file, Launcher start with and without a home
 config, `-mem` alone, the menu with 45 bookmarks, the More window, a rename
 while running; the Launcher's tests pass.
 
-**Phase 3 - Save Current Setup as Bookmark.** Name question, reads the
+**Phase 3 - Save Current Setup as Bookmark.** ✅ Name question, reads the
 running machine into a profile, copies the battery RAM into `.data/`. Test:
 save, switch away, switch back: same slots, disks, RAM, speed, battery RAM.
+
+Done:
+- Bookmarks > "Save Current Setup as Bookmark..." (top of the menu) opens a
+  small window with a name field. The field holds the running bookmark's
+  name, so Save updates it. An existing name shows "Replace" plus a note.
+  Return saves; Escape closes the window.
+- `ui_textfield` / `ui_textfield_focus` in ui.c is the toolkit's first text
+  field. While it has the keyboard, keys and typed text go to it, not to the
+  IIgs. It handles UTF-8, Backspace, Delete, the arrows, Home/End and Cmd+V
+  paste. The editor (phase 4) uses it too.
+- `bookmarks_save_current(name)` writes:
+  - the profile: rom (only if absolute), ramsize, mhz, sl1-4 and sl7 card
+    names, mbspeech (only with a Mockingboard or Phasor), fujinet,
+    hsscsirom, flop1-4, hard1-7, pcflop1, share (not the automatic
+    "EmuBuddy Files" folder), scale, fullscreen, crt, statusbar, scanlines.
+    Other keys of an existing profile (cover, description, extra ...) stay.
+  - `<name>.data/emubuddy.config`: the running machine's settings and
+    battery RAM (written through the normal config writer, then the running
+    file name is put back).
+  - A name with / \ : * ? " < > | or a leading dot is refused; the folder is
+    made before the profile is written, so a refusal leaves nothing behind.
+- Test aids: `EMUBUDDY_BOOKMARK="save:name@frame"`, `EMUBUDDY_OPEN=bmsave`
+  (or `bmsave:name`); `EMUBUDDY_CHARS` now sets the key code too and takes
+  text "-" for a key with no text ("Return:-"), so it can type into the field.
+- Tested headless: TestA, TestB and My Setup saved as SavedA/B/Mine, then
+  switched away and back to each: the same ROM, RAM, speed, serial, slot
+  3/4/7 cards, disks and bridge; battery RAM lines identical to the source;
+  cover/description of an existing profile kept on Replace; typing a name
+  (with Backspace and the arrows) and Return saved it; bad names refused.
 
 **Phase 4 - Bookmark Editor.** Section 6, with the shared slot table.
 Test with `EMUBUDDY_OPEN=bookmarks`, window shots, edit/save/reload; unknown

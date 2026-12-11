@@ -35,6 +35,13 @@ int		bookmarks_switch_name(const char *name);
 const char	*bookmarks_active(void);
 /* Index of the bookmark with that name, or -1. */
 int		bookmarks_find(const char *name);
+/* The file a bookmark called name has (or would have). */
+void		bookmarks_file_for(const char *name, char *out, int n);
+/* Save Current Setup as Bookmark: the running machine (ROM, RAM, speed,
+ * slots, disks, window) into bookmark name (made or updated; its cover and
+ * other Launcher keys stay), and its settings and battery RAM into the
+ * bookmark's own folder. The running machine stays as it is. 0 or -1. */
+int		bookmarks_save_current(const char *name, char *err, int errsize);
 /* Reads the folder again if it changed; 1 if it did. */
 int		bookmarks_rescan_if_changed(void);
 /* "Don't ask again" before switching (one setting for all bookmarks). */

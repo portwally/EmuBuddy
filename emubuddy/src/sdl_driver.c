@@ -2112,7 +2112,8 @@ sdl_dev_snapshot(Window_info *win)
 	}
 	sdl_dev_mouse(win, frames);
 	{	/* EMUBUDDY_CHARS="frame:Scancode:text;..." key down + the text the host
-		 * keyboard made for it (to test other keyboard layouts), then key up */
+		 * keyboard made for it (to test other keyboard layouts), then key up;
+		 * text "-" sends the key alone ("Return:-") */
 		const char *p = getenv("EMUBUDDY_CHARS");
 		int	f, n;
 		char	name[32], text[16];
@@ -2124,9 +2125,11 @@ sdl_dev_snapshot(Window_info *win)
 				SDL_zero(e);
 				e.type = f == frames ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
 				e.key.scancode = SDL_GetScancodeFromName(name);
+				e.key.key = SDL_GetKeyFromScancode(e.key.scancode,
+							SDL_KMOD_NONE, false);
 				e.key.down = (f == frames);
 				SDL_PushEvent(&e);
-				if(f == frames) {
+				if(f == frames && strcmp(text, "-")) {	/* "-" = no text */
 					SDL_zero(e);
 					e.type = SDL_EVENT_TEXT_INPUT;
 					e.text.text = SDL_strdup(text);
