@@ -141,6 +141,8 @@ int	ui_textfield(UiWindow *win, int cx, int cy, int x, int y, int w,
 		char *buf, int cap);
 /* Give a text field the keyboard (e.g. when its window opens). */
 void	ui_textfield_focus(UiWindow *win, char *buf, int cap);
+/* No text field has the keyboard (keys go to the IIgs again). */
+void	ui_textfield_unfocus(void);
 /* Invisible click area. Returns 1 when the user clicks it. */
 int	ui_hit(UiWindow *win, int cx, int cy, int x, int y, int w, int h);
 /* Vertical scroll bar at (x,y), SB width 14, height h. Scrolls *top within
@@ -222,6 +224,12 @@ int	ui_browser_is_open(void);
 void	ui_browser_open_image(const char *path);
 
 /* ---- drives window and disk handling (ui_drives.c) ---- */
+/* Bookmarks > Edit Bookmarks... (ui_bmedit.c) */
+void	ui_bmedit_open(const char *name);	/* NULL: the running one */
+int	ui_bmedit_is_open(void);
+/* Switch to a bookmark the way the menu does (asks first unless told not
+ * to; "" = My Setup). ui_app.c */
+void	ui_bookmark_request(const char *name);
 void	ui_slots_toggle(void);
 void	ui_printer_toggle(void);
 int	ui_printer_is_open(void);

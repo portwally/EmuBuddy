@@ -617,6 +617,24 @@ bm_disk(int slot, int drive)
 	return d->name_ptr;
 }
 
+const char *
+bookmarks_name_problem(const char *name)
+{
+	if(!name[0] || name[0] == '.' || name[0] == ' ') {
+		return "give the bookmark a name (not starting with . or a space)";
+	}
+#ifdef _WIN32
+	if(strpbrk(name, "/\\:*?\"<>|")) {	/* its folder is named after it */
+		return "a bookmark name can't have / \\ : * ? \" < > |";
+	}
+#else
+	if(strchr(name, '/')) {
+		return "a bookmark name can't have /";
+	}
+#endif
+	return NULL;
+}
+
 int
 bookmarks_save_current(const char *name, char *err, int errsize)
 {
@@ -628,13 +646,15 @@ bookmarks_save_current(const char *name, char *err, int errsize)
 	static const char *s1[] = { "none", "modem", NULL, NULL, "imagewriter",
 							"postscript" };
 
-	if(!name[0] || name[0] == '.') {
-		snprintf(err, (size_t)errsize, "give the bookmark a name");
+	/* a name that is there already is fine as it is (a Launcher name
+	 * may have a colon) */
+	if(bookmarks_find(name) < 0 && bookmarks_name_problem(name)) {
+		snprintf(err, (size_t)errsize, "%s", bookmarks_name_problem(name));
 		return -1;
 	}
-	if(strpbrk(name, "/\\:*?\"<>|")) {	/* its folder is named after it */
-		snprintf(err, (size_t)errsize,
-			"a bookmark name can't have / \\ : * ? \" < > |");
+	if(!name[0] || strchr(name, '/')) {
+		snprintf(err, (size_t)errsize, "%s",
+			"a bookmark name can't be empty or have /");
 		return -1;
 	}
 	SDL_CreateDirectory(bookmarks_dir());
@@ -754,5 +774,96 @@ bookmarks_save_current(const char *name, char *err, int errsize)
 	g_config_kegs_update_needed = 1;	/* the running file is saved too */
 	bookmarks_scan();
 	printf("bookmarks: saved %s\n", path);
+	return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bookmark Editor support (phase 4) */
+
+/* A bookmark was renamed: its folder follows, and if it is the running one,
+ * the running settings file and the menu check mark follow too. */
+int
+bookmarks_rename_data(const char *oldname, const char *newname, char *err,
+								int errsize)
+{
+	char	from[1300], to[1300], cfg[1400];
+
+	if(!strcmp(oldname, newname)) {
+		return 0;
+	}
+	snprintf(from, sizeof(from), "%s/%s.data", bookmarks_dir(), oldname);
+	snprintf(to, sizeof(to), "%s/%s.data", bookmarks_dir(), newname);
+	if(bm_exists(to, 0)) {
+		snprintf(err, (size_t)errsize, "%s is there already", to);
+		return -1;
+	}
+	if(bm_exists(from, 1) && !SDL_RenamePath(from, to)) {
+		snprintf(err, (size_t)errsize, "can't rename %s", from);
+		return -1;
+	}
+	if(!strcmp(g_active, oldname)) {
+		snprintf(cfg, sizeof(cfg), "%s/emubuddy.config", to);
+		config_set_config_kegs_name(cfg);
+		snprintf(g_active, sizeof(g_active), "%s", newname);
+		sdl_retitle();
+	}
+	return 0;
+}
+
+#ifdef __APPLE__
+int	mac_trash(const char *path);		/* ui_mac_menu.m */
+#endif
+
+/* To the Trash on the Mac; elsewhere into "<Profiles>/Deleted Bookmarks". */
+static int
+bm_trash(const char *path)
+{
+	char		dir[1300], to[1600];
+	const char	*base = strrchr(path, '/');
+	int		k;
+
+	if(!bm_exists(path, 0)) {
+		return 0;
+	}
+#ifdef __APPLE__
+	if(mac_trash(path) == 0) {
+		return 0;
+	}
+#endif
+	snprintf(dir, sizeof(dir), "%s/Deleted Bookmarks", bookmarks_dir());
+	SDL_CreateDirectory(dir);
+	base = base ? base + 1 : path;
+	/* ".deleted" at the end: a scan never takes it for a bookmark */
+	snprintf(to, sizeof(to), "%s/%s.deleted", dir, base);
+	for(k = 2; bm_exists(to, 0) && k < 100; k++) {
+		snprintf(to, sizeof(to), "%s/%s %d.deleted", dir, base, k);
+	}
+	return SDL_RenamePath(path, to) ? 0 : -1;
+}
+
+int
+bookmarks_delete(const char *name, char *err, int errsize)
+{
+	int	i = bookmarks_find(name);
+	char	data[1300];
+
+	if(i < 0) {
+		snprintf(err, (size_t)errsize, "no bookmark %s", name);
+		return -1;
+	}
+	if(!strcmp(g_active, name)) {
+		snprintf(err, (size_t)errsize,
+			"%s is running - switch to another one first", name);
+		return -1;
+	}
+	if(bm_trash(bookmarks_path(i)) != 0) {
+		snprintf(err, (size_t)errsize, "can't move %s to the Trash",
+							bookmarks_path(i));
+		return -1;
+	}
+	bookmarks_data_dir(i, data, sizeof(data));
+	bm_trash(data);
+	printf("bookmarks: deleted %s\n", name);
+	bookmarks_scan();
 	return 0;
 }

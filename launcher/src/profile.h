@@ -41,6 +41,23 @@ void	profile_cmdline(char **argv, int argc, char *out, int outsize);
 /* ~ at the start of a path becomes the home folder. */
 void	profile_expand_path(const char *in, char *out, int outsize);
 
+/* The choices a profile key can have, shared by the Launcher's edit window
+ * and EmuBuddy's Bookmark Editor, so a new card is added in one place.
+ * values are what the profile stores; def is the choice shown when the key
+ * is not set (-1 none: EmuBuddy's own setting is used). */
+typedef struct {
+	const char	*key;
+	const char	*title;		/* row label (English; T() it) */
+	int		n;
+	const char	*values[8];
+	int		def;
+} ProfileChoice;
+
+#define PROFILE_NCHOICES	9
+extern const ProfileChoice g_profile_choices[PROFILE_NCHOICES];
+/* index of v in choice c; an empty slot key is 0 ("none"); else -1 */
+int	profile_choice_index(const ProfileChoice *c, const char *v);
+
 /* strcasestr is not everywhere (Windows); this one is. */
 const char *eb_strcasestr(const char *hay, const char *needle);
 

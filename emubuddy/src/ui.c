@@ -221,6 +221,9 @@ ui_window_center(UiWindow *w)
 	int	lh = g_lh ? g_lh : 440;
 
 	w->x = (lw - w->w) / 2;
+	if(w->x < 0) {
+		w->x = 0;
+	}
 	w->y = UI_TOP_H + (lh - UI_TOP_H - UI_BOT_H - w->h) / 2;
 	if(w->y < UI_TOP_H) {
 		w->y = UI_TOP_H;
@@ -543,6 +546,10 @@ handle_mouse(SDL_Event *ev)
 			return 1;
 		}
 		w = win_at(g_mx, g_my);
+		if(g_tf_buf && w != g_tf_win) {
+			g_tf_buf = NULL;	/* a click elsewhere: keys go back */
+			g_tf_win = NULL;
+		}
 		if(!w) {
 			if(over_ui(g_mx, g_my)) {
 				g_press_owned = 1;	/* bars/modal backdrop */
@@ -735,6 +742,13 @@ tf_key(const SDL_Event *ev)
 	} else if(k == SDLK_A && cmd) {
 		g_tf_caret = len;
 	}
+}
+
+void
+ui_textfield_unfocus(void)
+{
+	g_tf_buf = NULL;
+	g_tf_win = NULL;
 }
 
 void

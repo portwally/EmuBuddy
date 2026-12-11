@@ -376,3 +376,28 @@ eb_strcasestr(const char *hay, const char *needle)
 	}
 	return NULL;
 }
+
+const ProfileChoice g_profile_choices[PROFILE_NCHOICES] = {
+	{ "ramsize", "Memory", 7, { "0M", "1M", "2M", "4M", "8M", "12M", "14M" }, -1 },
+	{ "mhz", "Speed (MHz)", 8, { "1", "2.8", "8", "16", "32", "64", "128", "max" }, -1 },
+	{ "sl1", "Slot 1 printer", 4, { "none", "imagewriter", "postscript", "modem" }, 0 },
+	{ "sl2", "Slot 2 modem", 4, { "none", "modem", "imagewriter", "fujinet" }, 0 },
+	{ "sl3", "Slot 3", 6, { "none", "uthernet2", "voc", "secondsight", "ceyes2", "ceyesgs" }, 0 },
+	{ "sl4", "Slot 4", 5, { "none", "mockingboard", "phasor", "uthernet2", "pctransporter" }, 0 },
+	{ "mbspeech", "Speech chips", 3, { "0", "1", "2" }, -1 },
+	{ "sl7", "Slot 7", 3, { "none", "scsi", "hsscsi" }, 1 },	/* scsi: the hard disk card */
+	{ "scale", "Window size", 4, { "1", "2", "3", "4" }, -1 },
+};
+
+int
+profile_choice_index(const ProfileChoice *c, const char *v)
+{
+	int	i;
+
+	for(i = 0; i < c->n; i++) {
+		if(!strcasecmp(c->values[i], v)) {
+			return i;
+		}
+	}
+	return (c->key[0] == 's' && c->key[1] == 'l' && !v[0]) ? 0 : -1;
+}

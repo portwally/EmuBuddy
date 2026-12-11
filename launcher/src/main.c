@@ -857,17 +857,23 @@ typedef struct {
 	int		n, sel;
 } Choice;
 
-static Choice g_ch[] = {
-	{ "ramsize", { "0M", "1M", "2M", "4M", "8M", "12M", "14M" }, 7, -1 },
-	{ "mhz", { "1", "2.8", "8", "16", "32", "64", "128", "max" }, 8, -1 },
-	{ "sl1", { "none", "imagewriter", "postscript", "modem" }, 4, 0 },
-	{ "sl2", { "none", "modem", "imagewriter", "fujinet" }, 4, 0 },
-	{ "sl3", { "none", "uthernet2", "voc", "secondsight", "ceyes2", "ceyesgs" }, 6, 0 },
-	{ "sl4", { "none", "mockingboard", "phasor", "uthernet2", "pctransporter" }, 5, 0 },
-	{ "mbspeech", { "0", "1", "2" }, 3, -1 },
-	{ "sl7", { "none", "scsi", "hsscsi" }, 3, 1 },	/* scsi: the hard disk card */
-	{ "scale", { "1", "2", "3", "4" }, 4, -1 },
-};
+/* filled from the shared table g_profile_choices (profile.c) */
+static Choice g_ch[PROFILE_NCHOICES];
+
+static void
+ch_init(void)
+{
+	for(int i = 0; i < PROFILE_NCHOICES; i++) {
+		const ProfileChoice *pc = &g_profile_choices[i];
+
+		g_ch[i].key = pc->key;
+		g_ch[i].n = pc->n;
+		g_ch[i].sel = pc->def;
+		for(int k = 0; k < pc->n; k++) {
+			g_ch[i].labels[k] = pc->values[k];
+		}
+	}
+}
 #define NCH	((int)(sizeof(g_ch) / sizeof(g_ch[0])))
 
 typedef struct {
@@ -935,12 +941,12 @@ choose(PathField *f)
 static int
 idx_of(const Choice *c, const char *v)
 {
-	for(int i = 0; i < c->n; i++) {
-		if(!SDL_strcasecmp(c->labels[i], v)) {
-			return i;
+	for(int i = 0; i < PROFILE_NCHOICES; i++) {
+		if(g_profile_choices[i].key == c->key) {
+			return profile_choice_index(&g_profile_choices[i], v);
 		}
 	}
-	return (c->key[0] == 's' && c->key[1] == 'l' && !v[0]) ? 0 : -1;
+	return -1;
 }
 
 static void
@@ -1050,8 +1056,11 @@ static void
 edit_draw(UiWindow *win, int cx, int cy)
 {
 	int	y = 8, i, lc = 110, bw_lib, bw_choose, xlib, xch, xclr, fend_file, fend_dir;
-	static const char *names[] = { "Memory", "Speed (MHz)", "Slot 1 printer", "Slot 2 modem",
-		"Slot 3", "Slot 4", "Speech chips", "Slot 7", "Window size" };
+	const char	*names[PROFILE_NCHOICES];
+
+	for(i = 0; i < PROFILE_NCHOICES; i++) {
+		names[i] = g_profile_choices[i].title;
+	}
 
 	/* the label column is as wide as the widest label in the skin's font */
 	for(i = 0; i < NPF; i++) {
@@ -3970,6 +3979,7 @@ window(void)
 int
 main(int argc, char **argv)
 {
+	ch_init();
 	profile_dir();
 	load_profiles();
 	if(argc > 1) {

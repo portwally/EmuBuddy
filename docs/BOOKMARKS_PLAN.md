@@ -310,8 +310,9 @@ Done:
   - `<name>.data/emubuddy.config`: the running machine's settings and
     battery RAM (written through the normal config writer, then the running
     file name is put back).
-  - A name with / \ : * ? " < > | or a leading dot is refused; the folder is
-    made before the profile is written, so a refusal leaves nothing behind.
+  - A new name follows the editor's rule (phase 4: no /, no leading dot or
+    space; on Windows also none of \ : * ? " < > |); the folder is made
+    before the profile is written, so a refusal leaves nothing behind.
 - Test aids: `EMUBUDDY_BOOKMARK="save:name@frame"`, `EMUBUDDY_OPEN=bmsave`
   (or `bmsave:name`); `EMUBUDDY_CHARS` now sets the key code too and takes
   text "-" for a key with no text ("Return:-"), so it can type into the field.
@@ -321,9 +322,56 @@ Done:
   cover/description of an existing profile kept on Replace; typing a name
   (with Backspace and the arrows) and Return saved it; bad names refused.
 
-**Phase 4 - Bookmark Editor.** Section 6, with the shared slot table.
+**Phase 4 - Bookmark Editor.** ✅ Section 6, with the shared slot table.
 Test with `EMUBUDDY_OPEN=bookmarks`, window shots, edit/save/reload; unknown
 keys survive.
+
+Done:
+- Bookmarks > "Edit Bookmarks..." opens the editor (`ui_bmedit.c`), on the
+  running bookmark. It is 700 x 450, so it fits the smallest EmuBuddy
+  screen (704 x 502, a fresh setup); the sketch above was too wide for it.
+  Left: the list with New, Copy, Delete. Right: the name, then three pages:
+  - Machine: the nine choices, Full screen / CRT effect / Status bar, Extra
+    options.
+  - Drives: ROM, 3.5" 1-2, 5.25" 1-2, CD-ROM, PC disk, shared and bridge
+    folder.
+  - Hard Disks: 1-7.
+  Each file row has ".." (chooser) and "x" (empty); a missing file has a red
+  label, and its page says "(!)". Bottom right: Revert, Save, Switch.
+- The choices come from `g_profile_choices` in launcher/src/profile.c; the
+  Launcher's edit window now fills its table from it too (no change in what
+  the Launcher shows or writes). The Slots window keeps its own table: it
+  works on the running machine's settings, not on profile words.
+- A key that is not set shows nothing chosen (My Setup's setting is used)
+  and stays unset; a value the table doesn't list (an alias like
+  "mockingboarda") is kept. Keys the editor doesn't show (cover,
+  description, plays, hsscsirom ...) are kept.
+- Save checks a new or changed name: not taken, no leading dot or space,
+  no / (on Windows also none of \ : * ? " < > |); a name that is there
+  already (a Launcher name like "Zork: I") is kept as it is. It checks
+  the values with profile_build_args. Renaming renames the `.data` folder;
+  for the running bookmark the settings file and the title follow. Copy
+  takes the battery RAM along on its first Save. Switch saves first, then
+  switches as the menu does (with the question unless turned off).
+- Leaving unsaved changes (another bookmark, New, Copy, closing the window)
+  asks "Save the changes to X?" (Don't Save / Cancel / Save).
+- Delete asks, then moves the file and its `.data` folder to the Trash
+  (Mac); elsewhere into `<Profiles>/Deleted Bookmarks/` with ".deleted"
+  added, so no scan takes it for a bookmark. The running
+  bookmark can't be deleted.
+- Toolkit: a click outside the window of the text field that has the
+  keyboard gives the keys back to the IIgs; a window wider than the screen
+  is not put left of the edge.
+- Test aid: `EMUBUDDY_OPEN=bmedit` or `bmedit:name`.
+- Tested headless with clicks and typed keys: edit memory and slot 3,
+  rename (file and folder renamed, old file gone, cover/description kept);
+  Copy (same battery RAM); the unsaved question with Cancel and Revert;
+  Delete (file and folder gone from Profiles); Switch from the editor
+  (also after a Delete); renaming the running bookmark (settings file
+  follows); New + 4M + Save + Switch (settings seeded from My Setup, 4M);
+  edit the running bookmark, Save, Switch (4M became 8M); "Zork: I" saved
+  as it is, a / in a new name refused; window shots at 704 x 502 and
+  1276 x 877. Launcher tests 5/5 (its edit window was not opened).
 
 **Phase 5 - start chooser and recent setups.** Section 7: the chooser,
 `Recent/` with unsaved setups kept on quit and switch, `recent.txt`, Save as

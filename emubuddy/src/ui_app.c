@@ -77,6 +77,7 @@ enum {
 	CMD_BM_ASK = 71,
 	CMD_BM_MORE = 72,
 	CMD_BM_SAVE = 73,
+	CMD_BM_EDIT = 74,
 	CMD_BM0 = 100,			/* 100..139: the bookmarks */
 };
 #define N_BM_MENU	40
@@ -100,7 +101,7 @@ static void	bm_list_open(void);
  * saw, even if the folder is read again before it runs. */
 static char	g_bm_menu_names[N_BM_MENU][200];
 static void	bm_save_open(void);
-static UiMenuItem bm_items[2 + N_BM_MENU + 7] = {
+static UiMenuItem bm_items[2 + N_BM_MENU + 8] = {
 	{ "My Setup", CMD_BM_MYSETUP, NULL, 0 },
 };
 static const UiMenuItem file_items[] = {
@@ -726,6 +727,8 @@ app_command(int id)
 			bookmarks_set_noask(!bookmarks_noask());
 		} else if(id == CMD_BM_SAVE) {
 			bm_save_open();
+		} else if(id == CMD_BM_EDIT) {
+			ui_bmedit_open(NULL);
 		} else if(id == CMD_BM_MORE) {
 			bm_list_open();
 		} else if(id == CMD_BM_MYSETUP) {
@@ -878,14 +881,16 @@ menu_rebuild_bookmarks(void)
 	show = n < N_BM_MENU ? n : N_BM_MENU;
 	if(!mac_native_menu_on()) {
 		/* the drawn menu does not scroll: what fits under the bar,
-		 * less Save..., My Setup, More..., Ask and four separators */
-		int fit = ui_menu_rows_fit() - 7;
+		 * less Save..., Edit..., My Setup, More..., Ask and four
+		 * separators */
+		int fit = ui_menu_rows_fit() - 8;
 
 		if(show > fit) {
 			show = fit > 0 ? fit : 0;
 		}
 	}
 	bm_item(k++, "Save Current Setup as Bookmark...", CMD_BM_SAVE, 0);
+	bm_item(k++, "Edit Bookmarks...", CMD_BM_EDIT, 0);
 	bm_item(k++, "", 0, UI_MI_SEP);
 	bm_item(k++, "My Setup", CMD_BM_MYSETUP, 0);
 	bm_item(k++, "", 0, UI_MI_SEP);
@@ -946,6 +951,12 @@ bm_ask_draw(UiWindow *win, int cx, int cy)
 		}
 		bm_switch_later(g_bm_ask_name);
 	}
+}
+
+void
+ui_bookmark_request(const char *name)
+{
+	bm_request(name);
 }
 
 static void
@@ -1202,6 +1213,9 @@ ui_app_init(SDL_Window *w, SDL_Renderer *r)
 		if(t[6] == ':') {
 			snprintf(g_bm_save_name, sizeof(g_bm_save_name), "%s", t + 7);
 		}
+	}
+	if(t && !strncmp(t, "bmedit", 6)) {	/* Edit Bookmarks ("bmedit:name") */
+		ui_bmedit_open(t[6] == ':' ? t + 7 : NULL);
 	}
 	if(t && !strcmp(t, "bmlist")) {		/* More Bookmarks... */
 		bm_list_open();

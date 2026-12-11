@@ -200,6 +200,20 @@ mac_native_menu_on(void)
 	return g_main != nil && [NSApp mainMenu] == g_main;
 }
 
+/* Move a file or folder to the Trash. 0 or -1. */
+int
+mac_trash(const char *path)
+{
+	@autoreleasepool {
+		NSURL	*url = [NSURL fileURLWithPath:
+					[NSString stringWithUTF8String:path]];
+		NSError	*e = nil;
+
+		return [[NSFileManager defaultManager] trashItemAtURL:url
+				resultingItemURL:nil error:&e] ? 0 : -1;
+	}
+}
+
 /* Show the system menu bar (on = 1) or give back SDL's (on = 0). */
 void
 mac_native_menu_enable(int on)
