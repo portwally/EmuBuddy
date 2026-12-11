@@ -2,7 +2,7 @@
 
 Status: plan, decisions taken with Wally on 2026-12-11 (switch in place, shared
 with the Launcher, own battery RAM, start chooser with recent setups incl.
-unsaved ones, newest selected); phases 0-2 done.
+unsaved ones, newest selected); phases 0-5 done, phase 6 docs done.
 
 ## 1. What we want
 
@@ -439,6 +439,23 @@ Done:
 
 **Phase 6 - manual, README, CLI.md, release.** Bookmarks section with a
 picture, index, troubleshooting. Release (1.6.0) only when you say so.
+
+Docs done (release still open):
+- Manual: new Chapter 9 "Bookmarks" (the menu, making a bookmark, the
+  Bookmark Editor, the start window) with three pictures
+  (`img/menu-bookmarks.png`, `img/bookmarks-editor.png`, `img/chooser.png`,
+  taken headless at 704 x 502 with example bookmarks); the Launcher and the
+  command line moved to Chapters 10 and 11, references renumbered. Chapter 1
+  names the Bookmarks menu and the start window; Appendix A has three
+  troubleshooting rows; Appendix B lists `Profiles` as bookmarks and the
+  new `Recent` folder. Index: bookmarks, Bookmarks menu, Bookmark Editor,
+  battery RAM, My Setup, Recent list, start window, Save Current Setup as
+  Bookmark. PDF rebuilt (80 pages).
+- README: a feature line and a "Bookmarks" section before the Launcher.
+- CLI.md: "Bookmarks and the start window" (which starts skip it,
+  `-profile`, `Recent/`, `EMUBUDDY_CHOOSER`, headless rules).
+- Lists (`ui_list`) now end a column that does not fit with "..." instead
+  of cutting it at the edge (seen in the start window's details).
 
 ## 9. Tests (headless, on copies)
 

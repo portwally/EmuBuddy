@@ -148,6 +148,19 @@ EmuBuddy passes the character your keyboard makes to the IIgs, so a German (or a
 
 Drop a file from the Finder / Explorer on the window and it is copied into the shared folder; the IIgs sees it after a moment. If the front GS/OS Finder window shows the shared volume or one of its folders, the file goes into exactly that folder (EmuBuddy reads the window's path from the emulated RAM; tested with System 6.0.4). Otherwise it goes to the folder chosen in Disks > Drop Destination..., where "Drop into the front Finder window" can be switched off. ShrinkIt archives (.shk) are files, not disks. Disk images (.po .hdv .2mg .dsk .woz ...) are mounted in a drive instead.
 
+## Bookmarks and the start window
+
+Started with no options at all, EmuBuddy first shows the start window (the last ten machines and the bookmarks)
+before the IIgs runs. Any option, a disk file or `-profile` skips it, so scripts and the Launcher start straight
+away; the `-psn_...` argument old macOS versions add does not count. `-profile <name>` with the profile's
+`-cfg` file (what the Launcher passes) marks the run as that bookmark: it shows in the start window's list and the
+Bookmarks menu. A run with other options that is not a bookmark is kept in the list as an unsaved machine.
+
+The list lives in `Recent/` beside `Profiles/` in the data folder (`recent.txt` and the unsaved machines).
+`EMUBUDDY_CHOOSER=0` turns the start window off. Without a real screen (`SDL_VIDEODRIVER=dummy`) it is off unless
+`EMUBUDDY_CHOOSER=1`, and nothing is added to the list unless `EMUBUDDY_PROFILES=<folder>` names a bookmarks
+folder of its own (the list then sits next to it), so test runs never touch your real list.
+
 ## Menus
 
 On macOS the menus are the macOS menu bar and the file and folder choosers are the system's own. On Windows and Linux

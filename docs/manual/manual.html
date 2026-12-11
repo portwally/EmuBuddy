@@ -52,7 +52,7 @@
   <div class="body">
     <p>EmuBuddy is an Apple IIgs in a window on your computer. It runs the programs an Apple IIgs runs, from the disks an Apple IIgs uses, and you work it with the mouse: menus, windows, and dragging and dropping, with no commands to type and no settings file to edit.</p>
     <p>Around the IIgs itself EmuBuddy adds what a IIgs on your desk would need: disk drives you fill by dropping a disk on them, a folder the IIgs shares with your computer, a printer whose pages become PDF files, and a network card that reaches the Internet.</p>
-    <p>This guide shows you how to use all of it. Chapter 1 gets EmuBuddy running; read it first. Chapters 2 to 8 each take one part of EmuBuddy, so you can read them as you need them. Chapter 9 covers EmuBuddy Launcher, the second program in the download, which keeps your games and set-ups on a shelf. Chapter 10 is for those who like to start programs from the command line. The appendixes list every key, tell you where EmuBuddy keeps its files, and help when something does not work.</p>
+    <p>This guide shows you how to use all of it. Chapter 1 gets EmuBuddy running; read it first. Chapters 2 to 9 each take one part of EmuBuddy, so you can read them as you need them; Chapter 9 is about bookmarks, ready-made machines you switch to from the menu bar. Chapter 10 covers EmuBuddy Launcher, the second program in the download, which keeps your games and set-ups on a shelf. Chapter 11 is for those who like to start programs from the command line. The appendixes list every key, tell you where EmuBuddy keeps its files, and help when something does not work.</p>
 
     <h2>What you should know</h2>
     <p>You should know how to use your own computer: how to download a file, open a folder and drag a file with the mouse. It helps to know the Apple IIgs and its system software, System 6, but you do not need to: if you can choose from a menu and double-click an icon, you can use it.</p>
@@ -94,7 +94,7 @@
       <tr><td>Linux, Intel or AMD</td><td><code>EmuBuddy-1.5.0-Linux-x86_64.tar.gz</code></td></tr>
       <tr><td>Linux, ARM</td><td><code>EmuBuddy-1.5.0-Linux-aarch64.tar.gz</code></td></tr>
     </table>
-    <p>The numbers in the names change with the version. Each download holds two programs: EmuBuddy, and EmuBuddy Launcher (Chapter 9).</p>
+    <p>The numbers in the names change with the version. Each download holds two programs: EmuBuddy, and EmuBuddy Launcher (Chapter 10).</p>
 
     <h2>Installing EmuBuddy</h2>
     <div class="important"><span class="nt">Important</span>EmuBuddy&rsquo;s downloads are not signed with a paid developer certificate. Your system warns you about that the first time, and you have to allow the programs yourself, as described here.</div>
@@ -139,14 +139,14 @@
       <div class="shot"><img src="img/desktop.png" alt=""></div>
       <figcaption>System 6 in EmuBuddy</figcaption>
     </figure>
-    <p>From now on EmuBuddy starts with the disks that were in its drives when you quit. Chapter 2 tells you everything else about disks and drives.</p>
+    <p>From now on EmuBuddy starts with the disks that were in its drives when you quit. Chapter 2 tells you everything else about disks and drives. Once you have more than one machine, EmuBuddy first asks which one to start, in its start window (Chapter 9).</p>
     <div class="note"><span class="nt">By the way</span>Disk images of System 6 and of thousands of Apple IIgs programs are kept in the Apple II archives on the Internet.</div>
     <p>When EmuBuddy starts with a startup hard disk that it has not seen before, it asks whether it may install its <b>helper</b> on that disk. The helper lets you drop files from your computer on any Finder window in the IIgs. Chapter 3 describes it; if you are not sure, click Not Now, and EmuBuddy asks again the next time it starts.</p>
 
     <h2>The EmuBuddy window</h2>
     <p>The window has three parts.</p>
     <ul>
-      <li>At the top are <b>EmuBuddy&rsquo;s menus</b>: File, Edit, Disks, Machine, Speed, View and Help. On a Mac they are in the menu bar at the top of the screen.</li>
+      <li>At the top are <b>EmuBuddy&rsquo;s menus</b>: File, Edit, Disks, Bookmarks, Machine, Speed, View and Help. On a Mac they are in the menu bar at the top of the screen.</li>
       <li>In the middle is the <b>screen of the IIgs</b>. Inside it the mouse and the keyboard belong to the IIgs.</li>
       <li>Along the bottom is the <b>status bar</b>. At its left is the speed the IIgs is running at this moment, and beside it, when the network is in use, how many packets have gone out and come in. In the middle EmuBuddy tells you what it just did, such as <i>Inserted System6.hdv in S7D1</i>. At the right are three lights for the 3.5-inch drives, the 5.25-inch drives and the hard disks, which flash when the IIgs reads or writes, and the speed you chose.</li>
     </ul>
@@ -293,7 +293,7 @@
     <p>The IIgs does not see the additions: the first file is GAME to it, a file of type $B3, and the second is NOTES, a text file. Files that have a resource fork are kept as AppleSingle files (<code>.applesingle</code>). The same rule holds in the shared folder, for the Disk Browser and for the bridge folder, so a file can go to your computer and come back without losing what it is.</p>
 
     <h2>The bridge folder</h2>
-    <p>The fourth way is for programs. A program in the IIgs that knows EmuBuddy&rsquo;s <b>host bridge</b>, a file manager for example, can read and write one folder of your computer directly. Nothing outside that folder can be reached, and the bridge is off until you name the folder: with <code>-bridge</code> on the command line (Chapter 10), or as the Bridge folder of a game in EmuBuddy Launcher (Chapter 9). Programmers find the details in the file <code>docs/BRIDGE.md</code> of EmuBuddy&rsquo;s source code.</p>
+    <p>The fourth way is for programs. A program in the IIgs that knows EmuBuddy&rsquo;s <b>host bridge</b>, a file manager for example, can read and write one folder of your computer directly. Nothing outside that folder can be reached, and the bridge is off until you name the folder: with <code>-bridge</code> on the command line (Chapter 11), or as the Bridge folder of a game in EmuBuddy Launcher (Chapter 10). Programmers find the details in the file <code>docs/BRIDGE.md</code> of EmuBuddy&rsquo;s source code.</p>
   </div>
 </section>
 
@@ -403,7 +403,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <li>Set slot 4 to Your Card in the Control Panel of the IIgs (see below), and restart the IIgs.</li>
       <li>Start the PC Transporter system disk. Its menu offers Run PC Transporter: press <kbd>1</kbd>. When the PC starts, the window shows the PC&rsquo;s screen.</li>
     </ol>
-    <p>If the system disk says <i>PC Transporter card not found</i>, the card is not in slot 4, or slot 4 is not set to Your Card. Set slot 4 to Your Card in the Control Panel of the IIgs while EmuBuddy runs without options on the command line, so that the setting is kept (Chapter 10).</p>
+    <p>If the system disk says <i>PC Transporter card not found</i>, the card is not in slot 4, or slot 4 is not set to Your Card. Set slot 4 to Your Card in the Control Panel of the IIgs while EmuBuddy runs without options on the command line, so that the setting is kept (Chapter 11).</p>
     <p>Slot 4 is the slot of the IIgs&rsquo;s mouse, so the PC has no mouse there. At the start it says so, with &ldquo;Mouse card not found&rdquo;: press a key and it goes on.</p>
     <p><b>The two screens.</b> While the PC runs, the window shows the PC&rsquo;s screen, at the shape of a PC monitor, 4:3. <b>PC Transporter Screen</b> in the View menu, or <span class="nb"><kbd>Control</kbd>-<kbd>F5</kbd></span>, switches between the PC&rsquo;s screen and the IIgs&rsquo;s, as owners did with a switch box between two monitors. The PC shows 40- and 80-column text and the CGA&rsquo;s two graphics modes, 320&times;200 in four colours and 640&times;200 in two.</p>
     <figure>
@@ -448,7 +448,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
     <p>The printer and the modem are on the built-in ports of the IIgs and never need this.</p>
 
     <h2>Memory</h2>
-    <p>EmuBuddy&rsquo;s IIgs has a memory expansion card of 8 MB, the largest card a real IIgs takes. To try a program with less, set the memory on the command line (Chapter 10) or in a game of EmuBuddy Launcher (Chapter 9). You can also give it more: with 12 or 14 MB the IIgs has as much memory as one with a modern AppleSqueezer card, about 14 MB in all, and GS/OS shows it in About This Apple IIgs.</p>
+    <p>EmuBuddy&rsquo;s IIgs has a memory expansion card of 8 MB, the largest card a real IIgs takes. To try a program with less, set the memory on the command line (Chapter 11) or in a game of EmuBuddy Launcher (Chapter 10). You can also give it more: with 12 or 14 MB the IIgs has as much memory as one with a modern AppleSqueezer card, about 14 MB in all, and GS/OS shows it in About This Apple IIgs.</p>
   </div>
 </section>
 
@@ -501,7 +501,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <li>The gateway needs <b>Python 3</b> on your computer. Without it the gateway stays off, and everything else works as before.</li>
       <li>The gateway listens only inside your own computer. It opens nothing to your network, and it stops when you quit EmuBuddy.</li>
       <li>Not every site survives. A page that is put together by scripts in the browser comes out nearly empty.</li>
-      <li>To switch the gateway off, or to give it another port, see <code>-webgate</code> in Chapter 10.</li>
+      <li>To switch the gateway off, or to give it another port, see <code>-webgate</code> in Chapter 11.</li>
     </ul>
     <div class="note"><span class="nt">By the way</span>Webber does not take port numbers in addresses, so a server on your own computer has to answer on port 80, the usual one.</div>
 
@@ -526,7 +526,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
     <h3>Starting up from the network</h3>
     <p>A IIgs can start up from an AppleShare server that offers it. On the Slots page of the Control Panel of the IIgs, set StartUp to AppleTalk as well. With no disk, the IIgs then looks for a startup server on the network until it finds one.</p>
     <div class="note"><span class="nt">By the way</span>AppleTalk is new in version 1.1. It was tested with a ROM 03 and System 6.0.4 and the router TashRouter: the IIgs takes its node number, finds the router, answers other nodes and looks for a startup server. File servers and starting up from one have not been tried yet. Reports are welcome.</div>
-    <p>To have EmuBuddy leave AppleTalk alone, see <code>-appletalk</code> in Chapter 10.</p>
+    <p>To have EmuBuddy leave AppleTalk alone, see <code>-appletalk</code> in Chapter 11.</p>
   </div>
 </section>
 
@@ -688,9 +688,71 @@ HGR: POKE 49234,0: CALL 30726</pre>
 </section>
 
 <!-- ====================== 9 ====================== -->
-<section class="chapter" id="ch9" data-label="Chapter 9" data-title="EmuBuddy Launcher">
+<section class="chapter" id="ch9" data-label="Chapter 9" data-title="Bookmarks">
   <div class="opener">
     <p class="ch-label">Chapter 9</p>
+    <h1>Bookmarks</h1>
+    <!--INCH-->
+  </div>
+  <div class="body">
+    <p>A <b>bookmark</b> is a whole IIgs, ready to run: the ROM, the memory, the speed, the card in each slot, every disk in its drive and the settings of its Control Panel. Keep one for your System 6 desktop, one for the Internet, one for each game that needs its own cards, and switch between them from the menu bar while EmuBuddy runs.</p>
+
+    <h2>The Bookmarks menu</h2>
+    <figure>
+      <div class="shot"><img src="img/menu-bookmarks.png" alt=""></div>
+      <figcaption>The Bookmarks menu</figcaption>
+    </figure>
+    <p>Your bookmarks are listed in the middle of the Bookmarks menu, with a check mark at the one that runs. Choose one to switch to it. EmuBuddy stays open: it puts in the cards and disks of the bookmark and starts the IIgs as if you had turned it off and on again. Save your work in the IIgs first, because what is not saved is lost, as on a real IIgs. While Ask Before Switching is checked, EmuBuddy asks before it switches.</p>
+    <p><b>My Setup</b> is the IIgs you have when you start EmuBuddy without a bookmark: your everyday set-up, the one the menus change. Choose it to go back to it.</p>
+    <p>A disk that is missing stops the switch with a message, and the running IIgs is not touched. Put the file back, or choose another one in the Bookmark Editor.</p>
+
+    <h2>Making a bookmark</h2>
+    <p>Set up the IIgs as you want it, with the Slots and Drives windows, then choose <b>Save Current Setup as Bookmark</b> from the Bookmarks menu and type a name. The bookmark keeps everything: the cards, the disks in all the drives, the memory, the speed and the shared folder. From now on it is in the menu.</p>
+    <p>Each bookmark keeps its own Control Panel settings, in the battery RAM of the IIgs. A new bookmark starts with a copy of those of My Setup. Whatever you change while a bookmark runs, in the Control Panel, the Slots window or the drives, stays with that bookmark, and My Setup stays as it was.</p>
+    <div class="note"><span class="nt">By the way</span>Bookmarks are the games of EmuBuddy Launcher (Chapter 10). A bookmark you make in EmuBuddy is on the Launcher&rsquo;s shelf, and every game of the Launcher is in the Bookmarks menu.</div>
+
+    <h2>The Bookmark Editor</h2>
+    <p>Choose <b>Edit Bookmarks</b> from the Bookmarks menu to change your bookmarks without running them.</p>
+    <figure>
+      <div class="shot"><img src="img/bookmarks-editor.png" alt=""></div>
+      <figcaption>The Bookmark Editor</figcaption>
+    </figure>
+    <p>The list on the left holds your bookmarks. Below it, <b>New</b> makes an empty bookmark, <b>Copy</b> makes a copy of the selected one, which is the quickest way to a second bookmark that differs in one thing, and <b>Delete</b> deletes it after asking. A deleted bookmark goes to the Trash; its disks stay where they are.</p>
+    <p>On the right are its name and three pages:</p>
+    <table class="keys">
+      <tr><td>Machine</td><td>The memory, the speed, the card in each slot, the speech chips, the size of the window, full screen, the CRT effect and the status bar</td></tr>
+      <tr><td>Drives</td><td>The disks in the 3.5-inch and 5.25-inch drives, and the shared folder</td></tr>
+      <tr><td>Hard Disks</td><td>The disks in the seven hard disk drives of slot 7</td></tr>
+    </table>
+    <p>A setting where nothing is chosen takes the setting of My Setup. A disk file that is missing is shown in red, and the name of its page gets a <b>(!)</b>.</p>
+    <p>Click <b>Save</b> to keep your changes, <b>Revert</b> to throw them away, or <b>Switch</b> to save them and switch to the bookmark at once. If you leave a bookmark with changes that are not saved, EmuBuddy asks what to do with them.</p>
+
+    <h2>The start window</h2>
+    <p>When you start EmuBuddy by itself, it first asks what to start, before the IIgs runs.</p>
+    <figure>
+      <div class="shot"><img src="img/chooser.png" alt=""></div>
+      <figcaption>Start EmuBuddy</figcaption>
+    </figure>
+    <p>The <b>Recent</b> list shows the last ten machines you ran, the newest first and selected, with when they ran and what was in them: the ROM, the memory, the cards and the startup disk. Below it are your bookmarks.</p>
+    <table class="keys">
+      <tr><td><kbd>Return</kbd></td><td>Start the selected machine (or double-click it)</td></tr>
+      <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Select another one</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Start My Setup</td></tr>
+    </table>
+    <p>The Recent list also keeps machines that are not bookmarks, so that nothing you set up is lost:</p>
+    <ul>
+      <li>EmuBuddy started with options, for example a disk opened with it or a line on the command line.</li>
+      <li>My Setup as it was before you changed its cards, disks, memory or ROM. Its old state is listed as <i>Setup of</i> with the date and time, just below My Setup.</li>
+    </ul>
+    <p>Select one of these and click <b>Save as Bookmark</b> to keep it as a bookmark; otherwise it leaves the list when ten newer ones have come. <b>Edit</b> opens the Bookmark Editor at the selected bookmark.</p>
+    <p>Untick <b>Show this at start</b>, and EmuBuddy starts the newest machine of the list without asking. <b>Start Chooser</b> in the Bookmarks menu opens the window again at any time, and turns it back on. When EmuBuddy Launcher starts a game, or EmuBuddy is started with options, the window does not appear. If you open a disk on EmuBuddy while it waits, My Setup starts with that disk.</p>
+  </div>
+</section>
+
+<!-- ====================== 10 ====================== -->
+<section class="chapter" id="ch10" data-label="Chapter 10" data-title="EmuBuddy Launcher">
+  <div class="opener">
+    <p class="ch-label">Chapter 10</p>
     <h1>EmuBuddy Launcher</h1>
     <!--INCH-->
   </div>
@@ -785,10 +847,10 @@ HGR: POKE 49234,0: CALL 30726</pre>
   </div>
 </section>
 
-<!-- ====================== 10 ====================== -->
-<section class="chapter" id="ch10" data-label="Chapter 10" data-title="The Command Line">
+<!-- ====================== 11 ====================== -->
+<section class="chapter" id="ch11" data-label="Chapter 11" data-title="The Command Line">
   <div class="opener">
-    <p class="ch-label">Chapter 10</p>
+    <p class="ch-label">Chapter 11</p>
     <h1>The Command Line</h1>
     <!--INCH-->
   </div>
@@ -879,6 +941,9 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <tr><td>The ROM Required window stays</td><td>The file you chose is not a ROM 01 (128 KB) or ROM 03 (256 KB) file. A zip file must be unpacked first.</td></tr>
       <tr><td><i>Check startup device!</i></td><td>The ROM works, but no drive holds a startup disk. Drop a startup disk image on the window.</td></tr>
       <tr><td><i>UNABLE TO LOAD PRODOS</i></td><td>The disk in hard disk 1 is not a startup disk, and none of the other hard disks holds one. Drop a startup disk image on the window; EmuBuddy puts it in S7D1 and starts up from it.</td></tr>
+      <tr><td>EmuBuddy asks what to start every time</td><td>That is the start window (Chapter 9). Untick Show this at start to have EmuBuddy start the newest machine of the list by itself.</td></tr>
+      <tr><td>A bookmark does not start, and a disk is said to be missing</td><td>The disk file was moved or renamed. Choose it again in the Bookmark Editor; missing files are shown in red there.</td></tr>
+      <tr><td>Your settings seem lost after a switch</td><td>Each bookmark has its own set-up and its own Control Panel settings. Choose My Setup from the Bookmarks menu to go back to yours.</td></tr>
       <tr><td>The IIgs starts up from the wrong disk</td><td>Put the disk you want in S7D1 in the Drives window, then choose Hard Reset from the Machine menu.</td></tr>
     </table>
     <h2>Disks and files</h2>
@@ -938,7 +1003,8 @@ HGR: POKE 49234,0: CALL 30726</pre>
     <p>In it are:</p>
     <table class="keys wide">
       <tr><td><code>ROM03</code> or <code>ROM01</code></td><td>A ROM file you put here under one of these names is found by EmuBuddy and by every game of the Launcher, without being chosen.</td></tr>
-      <tr><td><code>Profiles</code></td><td>The games of EmuBuddy Launcher, one small text file for each, and what belongs to them</td></tr>
+      <tr><td><code>Profiles</code></td><td>Your bookmarks, which are the games of EmuBuddy Launcher: one small text file for each, and a folder with its settings and Control Panel settings</td></tr>
+      <tr><td><code>Recent</code></td><td>The list of the start window and the machines in it that are not bookmarks</td></tr>
       <tr><td><code>Gateway</code></td><td>The web gateway and its log, <code>gsgate-6502.log</code></td></tr>
       <tr><td><code>EmuBuddy</code></td><td>The list of the disks you used last, and files EmuBuddy needs for a moment while it prints or records</td></tr>
     </table>
@@ -946,7 +1012,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
     <h2>The settings file</h2>
     <p>EmuBuddy keeps your everyday set-up, the disks in the drives, the cards in the slots, the speed and the window, in a text file named <code>emubuddy.config</code>. It looks for the file in the folder it was started from, then in your home folder, then beside the program, and makes a new one in the first of these places where it may write. You do not need to open the file: everything in it is set from the menus. To start EmuBuddy as new, quit it and move the file away.</p>
     <p>Because the folder EmuBuddy is started from comes first, an <code>emubuddy.config</code> there, even an empty one, is used in place of the one in your home folder, and your set-up seems lost. This can happen when you start EmuBuddy from a terminal. Move that file away, or name the file to use with <code>-cfg</code>.</p>
-    <div class="note"><span class="nt">By the way</span>Each game of the Launcher has a settings file of its own, so games never change your everyday set-up.</div>
+    <div class="note"><span class="nt">By the way</span>Each bookmark, and so each game of the Launcher, has a settings file of its own, so bookmarks never change your everyday set-up.</div>
   </div>
 </section>
 

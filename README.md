@@ -39,6 +39,8 @@ It runs on **macOS (Apple Silicon)**, **Windows (x64)** and **Linux (x64 and arm
 - **Printing.** Print from GS/OS to a virtual ImageWriter II or a PostScript printer. Pages appear in a preview
   window and can be saved as PDF or sent to a real printer.
 - **Configurable slots.** Choose what sits in each slot in a window, not in a text file.
+- **Bookmarks.** Keep whole machines (cards, disks, memory, Control Panel settings) and switch between them from the
+  menu bar without restarting. Started on its own, EmuBuddy first lists your last ten machines and your bookmarks.
 - **Speed.** From the stock 1 and 2.8 MHz up to the full speed of your computer, switchable at any time.
 - **Screenshots and video.** One key saves a screenshot; another records an MP4 with sound.
 - **Your keyboard.** German, French, Spanish and other keyboards type what their keys show.
@@ -344,6 +346,26 @@ menu can **Paste Text** from your clipboard into the IIgs and **Copy Screen Text
 
 The **Machine** menu has a **Soft Reset**, which restarts the machine but keeps the memory, like Ctrl-Reset, and a
 **Hard Reset**, which also wipes the memory and reloads the ROM, like switching it off and on.
+
+### Bookmarks
+
+A **bookmark** is a whole IIgs: ROM, memory, speed, the card in every slot, every disk in its drive, the shared folder
+and its own battery RAM (Control Panel settings). The **Bookmarks** menu lists them; choose one and the running
+EmuBuddy switches to it: the cards and disks change and the IIgs starts as if switched off and on (it asks first
+while **Ask Before Switching** is checked). **My Setup** goes back to your everyday machine.
+
+- **Save Current Setup as Bookmark...** turns the machine you are running into a bookmark. A new bookmark starts with
+  a copy of My Setup's battery RAM; what you change while it runs stays with the bookmark.
+- **Edit Bookmarks...** opens the Bookmark Editor: New, Copy, Delete (to the Trash), the name, and pages for the
+  machine, the drives and the hard disks. Missing disk files are shown in red. Save, Revert, or Switch to it at once.
+- **Start window.** Started without options, EmuBuddy first shows **Start EmuBuddy**: the last ten machines you ran
+  (newest selected) and your bookmarks. Return starts, Esc starts My Setup. The list also keeps machines that are
+  not bookmarks (a run with options, or My Setup before you changed it), and **Save as Bookmark** keeps one. Untick
+  **Show this at start** to start the newest one straight away; **Bookmarks > Start Chooser...** opens it any time.
+  Started from the Launcher or with options, EmuBuddy skips it.
+
+Bookmarks are the games of the [EmuBuddy Launcher](#emubuddy-launcher): the same files in the same `Profiles` folder,
+so each program sees the other's. Details in [docs/BOOKMARKS_PLAN.md](docs/BOOKMARKS_PLAN.md).
 
 ## EmuBuddy Launcher
 

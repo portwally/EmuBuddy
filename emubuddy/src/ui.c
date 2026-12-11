@@ -1010,15 +1010,45 @@ ui_list_columns(const int *xs, int n)
 	g_list_ncols = n;
 }
 
+static int	g_list_w;	/* text width of the list being drawn */
+
+/* A column too long for its room ends in "..." instead of being cut. */
+static void
+list_part(int x, int y, char *part, int room, Uint32 rgb)
+{
+	int	n = (int)strlen(part);
+
+	if(room > 0 && ui_text_width(part) > room) {
+		while(n > 0) {
+			n--;
+			part[n] = 0;
+			if(n > 0 && part[n - 1] == ' ') {
+				continue;
+			}
+			if(n + 3 < 256) {
+				char	tmp[260];
+
+				snprintf(tmp, sizeof(tmp), "%s...", part);
+				if(ui_text_width(tmp) <= room) {
+					ui_draw_text(x, y, tmp, rgb);
+					return;
+				}
+			}
+		}
+	}
+	ui_draw_text(x, y, part, rgb);
+}
+
 static void
 list_text(int x, int y, const char *s, Uint32 rgb)
 {
 	char	part[256];
-	int	col = 0, n;
+	int	col = 0, n, cx, nx;
 	const char *tab;
 
 	if(!g_list_cols) {
-		ui_draw_text(x, y, s, rgb);
+		snprintf(part, sizeof(part), "%s", s);
+		list_part(x, y, part, g_list_w - 6, rgb);
 		return;
 	}
 	while(s) {
@@ -1027,8 +1057,10 @@ list_text(int x, int y, const char *s, Uint32 rgb)
 		if(n > 255) n = 255;
 		memcpy(part, s, (size_t)n);
 		part[n] = 0;
-		ui_draw_text(x + (col < g_list_ncols ? g_list_cols[col] : 0), y,
-							part, rgb);
+		cx = col < g_list_ncols ? g_list_cols[col] : 0;
+		nx = (tab && col + 1 < g_list_ncols) ? g_list_cols[col + 1] - 8 :
+								g_list_w - 6;
+		list_part(x + cx, y, part, nx - cx, rgb);
 		col++;
 		s = tab ? tab + 1 : NULL;
 	}
@@ -1065,6 +1097,7 @@ ui_list(UiWindow *win, int cx, int cy, int x, int y, int w, int h,
 		int had = SDL_GetRenderClipRect(g_r, &old);
 
 		SDL_SetRenderClipRect(g_r, &clip);
+		g_list_w = w - SB_W - 1;
 		for(i = 0; i < rows && *top + i < n_items; i++) {
 			int ry = ly + 1 + i * ROW_H;
 			int idx = *top + i;
