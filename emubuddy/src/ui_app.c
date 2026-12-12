@@ -681,7 +681,11 @@ app_command(int id)
 		load_roms_init_memory();	/* reload ROM, wipe RAM */
 		do_reset();			/* and boot from the startup disk */
 		break;
-	case CMD_PAUSE: g_ui_pause = !g_ui_pause; break;
+	case CMD_PAUSE:
+		if(!ui_chooser_waiting()) {	/* the start chooser holds it */
+			g_ui_pause = !g_ui_pause;
+		}
+		break;
 	case CMD_SPEED_1: set_limit(1, 0); break;
 	case CMD_SPEED_28: set_limit(2, 0); break;
 	case CMD_ZIP_8: set_limit(3, 8); break;
@@ -749,7 +753,8 @@ app_item_state(int id)
 	int	zip = (g_limit_speed == 3) ? g_zip_speed_mhz : 0;
 
 	switch(id) {
-	case CMD_PAUSE: return g_ui_pause ? UI_MI_CHECKED : 0;
+	case CMD_PAUSE: return ui_chooser_waiting() ? UI_MI_DISABLED :
+					(g_ui_pause ? UI_MI_CHECKED : 0);
 	case CMD_DRIVES: return ui_drives_is_open() ? UI_MI_CHECKED : 0;
 	case CMD_BROWSER: return ui_browser_is_open() ? UI_MI_CHECKED : 0;
 	case CMD_SLOTS: return ui_slots_is_open() ? UI_MI_CHECKED : 0;
@@ -784,7 +789,9 @@ app_item_state(int id)
 		return st < 0 ? UI_MI_DISABLED : (st ? UI_MI_CHECKED : 0);
 	}
 	case CMD_BM_MYSETUP:
-		return bookmarks_active()[0] ? 0 : UI_MI_CHECKED;
+		/* not while a bookmark or an unsaved setup runs */
+		return (bookmarks_active()[0] || bookmarks_active_recent()[0]) ?
+							0 : UI_MI_CHECKED;
 	case CMD_BM_ASK:
 		return bookmarks_noask() ? 0 : UI_MI_CHECKED;
 	}

@@ -23,7 +23,7 @@ static int	g_ch_list;		/* 0 recent, 1 bookmarks */
 static int	g_ch_rsel, g_ch_rtop, g_ch_bsel = -1, g_ch_btop;
 static int	g_ch_show = 1;
 static int	g_ch_centered;
-static int	g_ch_auto;		/* start the newest at the first tick */
+static int	g_ch_auto;		/* frames until the newest starts */
 static int	g_ch_closing;
 static char	g_ch_rows[16][560];
 static char	g_name[150];
@@ -106,6 +106,17 @@ static void
 name_open(void)
 {
 	snprintf(g_name, sizeof(g_name), "%s", recent_name(g_ch_rsel));
+#ifdef _WIN32
+	{	/* "Setup of 11 Dec 22:55": Windows can't name a folder with ':' */
+		char	*c;
+
+		for(c = g_name; *c; c++) {
+			if(*c == ':') {
+				*c = '.';
+			}
+		}
+	}
+#endif
 	snprintf(g_name_win.title, sizeof(g_name_win.title), "Save as Bookmark");
 	g_name_win.w = 400;
 	g_name_win.h = 150;
@@ -284,13 +295,19 @@ ui_chooser_open(int at_start)
 int
 ui_chooser_waiting(void)
 {
-	return g_ch_atstart && g_ch_win.open;
+	return (g_ch_atstart && g_ch_win.open) || g_ch_auto > 0;
 }
 
 void
 ui_chooser_dismiss(void)
 {
-	if(!ui_chooser_waiting()) {
+	if(g_ch_auto > 0) {		/* a disk came in: My Setup runs */
+		g_ch_auto = 0;
+		g_ui_pause = 0;
+		recent_start();
+		return;
+	}
+	if(!(g_ch_atstart && g_ch_win.open)) {
 		return;
 	}
 	g_ch_atstart = 0;
@@ -331,7 +348,10 @@ ui_chooser_at_start(void)
 	if(bookmarks_chooser_on()) {
 		ui_chooser_open(1);
 	} else if(recent_count() > 0 && recent_kind(0) != RECENT_MYSETUP) {
-		g_ch_auto = 1;		/* the newest, at the first tick */
+		/* the newest, after half a second: a disk opened from the
+		 * Finder comes as a drop event and starts My Setup instead */
+		g_ch_auto = 30;
+		g_ui_pause = 1;
 	} else {
 		recent_start();
 	}
@@ -340,8 +360,9 @@ ui_chooser_at_start(void)
 void
 ui_chooser_tick(void)
 {
-	if(g_ch_auto) {
-		g_ch_auto = 0;
+	if(g_ch_auto > 0 && --g_ch_auto == 0) {
+		g_ui_pause = 0;
+		recent_count();
 		recent_switch_index(0);
 		recent_start();
 	}

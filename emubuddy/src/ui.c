@@ -25,6 +25,7 @@ static float	g_mx = -1, g_my = -1;
 static char	*g_tf_buf;
 static int	g_tf_cap, g_tf_caret, g_tf_enter;
 static UiWindow	*g_tf_win;
+static UiWindow	*g_key_win;	/* the window keys go to (on_key) */
 static int	g_down, g_pressed, g_released, g_dblclick;
 static float	g_wheel;
 static int	g_press_owned;		/* the current press began on the UI */
@@ -187,6 +188,7 @@ ui_window_open(UiWindow *w)
 	}
 	w->open = 1;
 	win_raise(w);
+	g_key_win = w;		/* a new window has the keyboard */
 }
 
 void
@@ -201,6 +203,9 @@ ui_window_close(UiWindow *w)
 		g_nwins--;
 	}
 	w->open = 0;
+	if(g_key_win == w) {
+		g_key_win = g_nwins > 0 ? g_wins[g_nwins - 1] : NULL;
+	}
 	if(g_tf_win == w) {
 		g_tf_buf = NULL;	/* its text field loses the keyboard */
 		g_tf_win = NULL;
@@ -546,6 +551,7 @@ handle_mouse(SDL_Event *ev)
 			return 1;
 		}
 		w = win_at(g_mx, g_my);
+		g_key_win = w;		/* keys go where the last click went */
 		if(g_tf_buf && w != g_tf_win) {
 			g_tf_buf = NULL;	/* a click elsewhere: keys go back */
 			g_tf_win = NULL;
@@ -833,7 +839,10 @@ ui_handle_event(SDL_Event *ev)
 		if(ev->key.scancode == SDL_SCANCODE_F4) {
 			return 1;		/* the old text config panel is gone */
 		}
+		/* the front window, if it was opened or clicked last (not
+		 * after a click on the IIgs screen: those keys are the IIgs's) */
 		if(ev->type == SDL_EVENT_KEY_DOWN && g_nwins > 0 &&
+				g_key_win == g_wins[g_nwins - 1] &&
 				g_menu_open < 0 && g_wins[g_nwins - 1]->on_key &&
 				g_wins[g_nwins - 1]->on_key(g_wins[g_nwins - 1],
 						(int)ev->key.scancode)) {

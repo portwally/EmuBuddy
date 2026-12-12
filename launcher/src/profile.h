@@ -6,10 +6,11 @@
 
 #define PROFILE_MAX_KEYS	64
 #define PROFILE_MAX_ARGS	128
+#define PROFILE_VAL_MAX		600
 
 typedef struct {
 	char	key[32];
-	char	value[600];
+	char	value[PROFILE_VAL_MAX];
 } ProfileKV;
 
 typedef struct {

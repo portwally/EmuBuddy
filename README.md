@@ -354,14 +354,17 @@ and its own battery RAM (Control Panel settings). The **Bookmarks** menu lists t
 EmuBuddy switches to it: the cards and disks change and the IIgs starts as if switched off and on (it asks first
 while **Ask Before Switching** is checked). **My Setup** goes back to your everyday machine.
 
-- **Save Current Setup as Bookmark...** turns the machine you are running into a bookmark. A new bookmark starts with
-  a copy of My Setup's battery RAM; what you change while it runs stays with the bookmark.
-- **Edit Bookmarks...** opens the Bookmark Editor: New, Copy, Delete (to the Trash), the name, and pages for the
-  machine, the drives and the hard disks. Missing disk files are shown in red. Save, Revert, or Switch to it at once.
+- **Save Current Setup as Bookmark...** turns the machine you are running into a bookmark, with its battery RAM
+  (saving under the same name updates it). Control Panel changes made while a bookmark runs stay with it; cards and
+  disks changed while it runs are for that run only. A bookmark made in the editor starts with a copy of My Setup's
+  battery RAM.
+- **Edit Bookmarks...** opens the Bookmark Editor: New, Copy, Delete (to the Trash on a Mac, else to
+  `Profiles/Deleted Bookmarks`; disks are kept), the name, and pages for the machine, the drives and the hard disks. Missing disk files are shown in red. Save, Revert, or Switch to it at once.
 - **Start window.** Started without options, EmuBuddy first shows **Start EmuBuddy**: the last ten machines you ran
   (newest selected) and your bookmarks. Return starts, Esc starts My Setup. The list also keeps machines that are
   not bookmarks (a run with options, or My Setup before you changed it), and **Save as Bookmark** keeps one. Untick
-  **Show this at start** to start the newest one straight away; **Bookmarks > Start Chooser...** opens it any time.
+  **Show this at start** to start the newest one straight away; **Bookmarks > Start Chooser...** opens it any time
+  (tick the box there to get it back at start).
   Started from the Launcher or with options, EmuBuddy skips it.
 
 Bookmarks are the games of the [EmuBuddy Launcher](#emubuddy-launcher): the same files in the same `Profiles` folder,

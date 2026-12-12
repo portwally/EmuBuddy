@@ -36,6 +36,7 @@ static Entry	g_e[RECENT_MAX + 2];
 static int	g_n;
 static int	g_kind;			/* what runs now */
 static char	g_ref[200];
+static char	g_next_ref[200];	/* the setup a switch goes to */
 static int	g_started;
 static int	g_fresh;		/* g_e has names and details */
 static Uint64	g_fresh_at;
@@ -55,6 +56,9 @@ recent_dir(void)
 		/* next to the test folder: <parent>/Recent */
 		snprintf(g_dir, sizeof(g_dir), "%s", bookmarks_dir());
 		slash = strrchr(g_dir, '/');
+		if(strrchr(g_dir, '\\') && (!slash || strrchr(g_dir, '\\') > slash)) {
+			slash = strrchr(g_dir, '\\');
+		}
 		if(slash) {
 			snprintf(slash + 1, sizeof(g_dir) - (size_t)(slash + 1 - g_dir),
 								"Recent");
@@ -176,10 +180,12 @@ list_write(void)
 /* Put kind/ref on top at time t (an entry that is there moves); a later
  * note is always newer, even within the same second. */
 static void
-list_note(int kind, const char *ref, long t)
+list_note(int kind, const char *ref_in, long t)
 {
+	char	ref[200];
 	int	i, k;
 
+	snprintf(ref, sizeof(ref), "%s", ref_in);	/* may point into g_e */
 	list_read();
 	for(i = 0; i < g_n; i++) {
 		if(g_e[i].kind == kind && !strcmp(g_e[i].ref, ref)) {
@@ -258,6 +264,51 @@ setup_title(long t, char *out, int n)
 	}
 }
 
+/* A file base no setup has: setup-<t>, or setup-<t>-2 ... */
+static void
+unique_base(long t, char *out, int n)
+{
+	char	prof[1400], data[1400];
+	int	k;
+
+	snprintf(out, (size_t)n, "setup-%ld", t);
+	for(k = 2; k < 1000; k++) {
+		setup_paths(out, prof, sizeof(prof), data, sizeof(data));
+		if(!SDL_GetPathInfo(prof, NULL) && !SDL_GetPathInfo(data, NULL)) {
+			return;
+		}
+		snprintf(out, (size_t)n, "setup-%ld-%d", t, k);
+	}
+}
+
+/* A title no other unsaved setup in the list has ("... (2)"). */
+static void
+unique_title(char *title, int n, const char *except)
+{
+	static Profile	q;
+	char		prof[1400], base[100];
+	int		i, k, taken;
+
+	snprintf(base, sizeof(base), "%s", title);
+	for(k = 2; k < 100; k++) {
+		taken = 0;
+		list_read();
+		for(i = 0; i < g_n && !taken; i++) {
+			if(g_e[i].kind != RECENT_SETUP ||
+					!strcmp(g_e[i].ref, except)) {
+				continue;
+			}
+			setup_paths(g_e[i].ref, prof, sizeof(prof), NULL, 0);
+			taken = profile_load(&q, prof) == 0 &&
+					!strcmp(profile_name(&q), title);
+		}
+		if(!taken) {
+			return;
+		}
+		snprintf(title, (size_t)n, "%s (%d)", base, k);
+	}
+}
+
 /* Keep the running machine as unsaved setup base, taken at time t. */
 static void
 write_setup(const char *base, long t)
@@ -270,6 +321,7 @@ write_setup(const char *base, long t)
 	SDL_CreateDirectory(data);
 	profile_init(&p);
 	setup_title(t, title, sizeof(title));
+	unique_title(title, sizeof(title), base);
 	profile_set(&p, "name", title);
 	snprintf(tv, sizeof(tv), "%ld", t);
 	profile_set(&p, "taken", tv);
@@ -305,7 +357,8 @@ recent_enter(void)
 	}
 	if(bookmarks_active_recent()[0]) {
 		g_kind = RECENT_SETUP;
-		list_note(RECENT_SETUP, g_ref, now);	/* g_ref set by the switch */
+		snprintf(g_ref, sizeof(g_ref), "%s", g_next_ref);	/* switched */
+		list_note(RECENT_SETUP, g_ref, now);
 	} else if(bookmarks_active()[0]) {
 		g_kind = RECENT_BOOKMARK;
 		snprintf(g_ref, sizeof(g_ref), "%s", bookmarks_active());
@@ -326,7 +379,8 @@ void
 recent_leave(void)
 {
 	static Profile	cur, pend;
-	char		prof[1400], from[1400], to[1400], base[64];
+	char		prof[1400], from[1400], to[1400], base[64], same_ref[200];
+	char		title[100];
 	const char	*same;
 	long		now = (long)time(NULL), t;
 
@@ -349,30 +403,47 @@ recent_leave(void)
 		}
 		same = same_setup(&pend, "");
 		if(same) {			/* that machine is in the list */
+			snprintf(same_ref, sizeof(same_ref), "%s", same);
 			remove_setup(".pending");
-			list_note(RECENT_SETUP, same, now);
+			list_note(RECENT_SETUP, same_ref, now);
 			list_note(RECENT_MYSETUP, "-", now);	/* above it */
 			return;
 		}
 		/* My Setup changed: its old state becomes an unsaved setup */
 		t = atol(profile_get(&pend, "taken"));
-		snprintf(base, sizeof(base), "setup-%ld", t ? t : now);
-		setup_paths(".pending", from, sizeof(from), NULL, 0);
-		setup_paths(base, to, sizeof(to), NULL, 0);
-		SDL_RenamePath(from, to);
+		unique_base(t ? t : now, base, sizeof(base));
+		snprintf(title, sizeof(title), "%s", profile_name(&pend));
+		unique_title(title, sizeof(title), ".pending");
+		if(strcmp(title, profile_name(&pend))) {
+			profile_set(&pend, "name", title);
+			profile_save(&pend, prof);
+		}
 		setup_paths(".pending", NULL, 0, from, sizeof(from));
 		setup_paths(base, NULL, 0, to, sizeof(to));
-		SDL_RenamePath(from, to);
+		if(SDL_GetPathInfo(from, NULL) && !SDL_RenamePath(from, to)) {
+			remove_setup(".pending");	/* can't keep it */
+			list_note(RECENT_MYSETUP, "-", now);
+			return;
+		}
+		setup_paths(".pending", from, sizeof(from), NULL, 0);
+		setup_paths(base, to, sizeof(to), NULL, 0);
+		if(!SDL_RenamePath(from, to)) {
+			remove_setup(base);
+			remove_setup(".pending");
+			list_note(RECENT_MYSETUP, "-", now);
+			return;
+		}
 		list_note(RECENT_SETUP, base, now);
 		list_note(RECENT_MYSETUP, "-", now);	/* My Setup above it */
 		printf("recent: kept %s\n", base);
 	} else if(g_kind == 'U') {
 		same = same_setup(&cur, "");
 		if(same) {
-			list_note(RECENT_SETUP, same, now);
+			snprintf(same_ref, sizeof(same_ref), "%s", same);
+			list_note(RECENT_SETUP, same_ref, now);
 			return;
 		}
-		snprintf(base, sizeof(base), "setup-%ld", now);
+		unique_base(now, base, sizeof(base));
 		write_setup(base, now);
 		list_note(RECENT_SETUP, base, now);
 		printf("recent: kept %s\n", base);
@@ -412,12 +483,12 @@ recent_rename_bookmark(const char *oldname, const char *newname)
 
 	list_read();
 	for(i = 0; i < g_n; i++) {
-		if(g_e[i].kind == RECENT_BOOKMARK && !strcmp(g_e[i].ref, oldname)) {
+		if(g_e[i].kind == RECENT_BOOKMARK && !SDL_strcasecmp(g_e[i].ref, oldname)) {
 			snprintf(g_e[i].ref, sizeof(g_e[i].ref), "%s", newname);
 		}
 	}
 	list_write();
-	if(g_kind == RECENT_BOOKMARK && !strcmp(g_ref, oldname)) {
+	if(g_kind == RECENT_BOOKMARK && !SDL_strcasecmp(g_ref, oldname)) {
 		snprintf(g_ref, sizeof(g_ref), "%s", newname);
 	}
 }
@@ -501,7 +572,7 @@ recent_count(void)
 {
 	static Profile	p;
 	char		prof[1400];
-	int		i, k = 0, ok;
+	int		i, k = 0, ok, gone = 0;
 
 	/* drawn every frame: the files are read again once a second */
 	if(g_fresh && SDL_GetTicks() - g_fresh_at < 1000) {
@@ -534,6 +605,7 @@ recent_count(void)
 			}
 		}
 		if(!ok) {
+			gone++;
 			continue;	/* gone (a deleted bookmark): left out */
 		}
 		if(e->kind == RECENT_MYSETUP) {
@@ -542,6 +614,10 @@ recent_count(void)
 		detail_for(&p, e->detail, sizeof(e->detail));
 		when_for(e->t, e->when, sizeof(e->when));
 		g_e[k++] = *e;
+	}
+	if(gone) {		/* the list file forgets them (frees places) */
+		g_n = k;
+		list_write();
 	}
 	for(i = 0; i < k && g_e[i].kind != RECENT_MYSETUP; i++) {
 	}
@@ -590,13 +666,19 @@ recent_detail(int i)
 }
 
 static int
-switch_setup(const char *base, const char *name)
+switch_setup(const char *base_in, const char *name_in)
 {
-	char	prof[1400], data[1400];
+	char	prof[1400], data[1400], base[200], name[200];
+	int	r;
 
+	/* copies: leaving the running machine rereads and sorts g_e */
+	snprintf(base, sizeof(base), "%s", base_in);
+	snprintf(name, sizeof(name), "%s", name_in);
 	setup_paths(base, prof, sizeof(prof), data, sizeof(data));
-	snprintf(g_ref, sizeof(g_ref), "%s", base);
-	return bookmarks_switch_recent(prof, name, data);
+	snprintf(g_next_ref, sizeof(g_next_ref), "%s", base);
+	r = bookmarks_switch_recent(prof, name, data);
+	g_next_ref[0] = 0;
+	return r;
 }
 
 int
@@ -608,8 +690,12 @@ recent_switch_index(int i)
 	switch(g_e[i].kind) {
 	case RECENT_MYSETUP:
 		return bookmarks_switch(-1);
-	case RECENT_BOOKMARK:
-		return bookmarks_switch_name(g_e[i].ref);
+	case RECENT_BOOKMARK: {
+		char	ref[200];
+
+		snprintf(ref, sizeof(ref), "%s", g_e[i].ref);
+		return bookmarks_switch_name(ref);
+	}
 	}
 	return switch_setup(g_e[i].ref, g_e[i].name);
 }
@@ -658,7 +744,7 @@ recent_save_as_bookmark(int i, const char *name, char *err, int errsize)
 		snprintf(err, (size_t)errsize, "not an unsaved setup");
 		return -1;
 	}
-	if(!strcmp(bookmarks_active_recent(), g_e[i].name)) {
+	if(g_kind == RECENT_SETUP && !strcmp(g_ref, g_e[i].ref)) {
 		snprintf(err, (size_t)errsize, "it is running - use Save Current "
 					"Setup as Bookmark");
 		return -1;
@@ -669,9 +755,14 @@ recent_save_as_bookmark(int i, const char *name, char *err, int errsize)
 	}
 	bookmarks_file_for(name, to, sizeof(to));
 	snprintf(todata, sizeof(todata), "%s/%s.data", bookmarks_dir(), name);
-	if(SDL_GetPathInfo(to, NULL) || SDL_GetPathInfo(todata, NULL)) {
+	if(SDL_GetPathInfo(to, NULL) || bookmarks_find(name) >= 0) {
 		snprintf(err, (size_t)errsize, "there is a bookmark called %s",
 								name);
+		return -1;
+	}
+	if(SDL_GetPathInfo(todata, NULL)) {
+		snprintf(err, (size_t)errsize, "a folder %s.data is left in the "
+				"bookmarks folder; move it away first", name);
 		return -1;
 	}
 	snprintf(base, sizeof(base), "%s", g_e[i].ref);

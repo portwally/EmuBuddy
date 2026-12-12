@@ -98,6 +98,16 @@ main(void)
 	CHECK(!strcmp(profile_get(&q, "unknown_future_key"), "keep me"));
 	CHECK(!strcmp(q.comments[0], "# Games profile"));
 
+	/* values with " #" or spaces at the ends are written quoted and read
+	 * back as they were; a comment after a plain value is still cut */
+	profile_set(&q, "flop1", "/disks/Ultima V #1.dsk");
+	profile_set(&q, "name", "Game ");
+	CHECK(profile_save(&q, "/tmp/emubuddy_test_profile2.txt") == 0);
+	CHECK(profile_load(&q, "/tmp/emubuddy_test_profile2.txt") == 0);
+	CHECK(!strcmp(profile_get(&q, "flop1"), "/disks/Ultima V #1.dsk"));
+	CHECK(!strcmp(profile_get(&q, "name"), "Game "));
+	CHECK(!strcmp(profile_get(&q, "unknown_future_key"), "keep me"));
+
 	/* bad slot */
 	profile_set(&q, "sl5", "x");
 	CHECK(profile_build_args(&q, "EmuBuddy", "", buf, sizeof(buf), argv,

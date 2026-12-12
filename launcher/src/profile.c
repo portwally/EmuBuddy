@@ -85,11 +85,20 @@ profile_load(Profile *p, const char *path)
 		*eq = 0;
 		trim(line);
 		eq++;
-		hash = strstr(eq, " #");		/* comment after the value */
-		if(hash) {
-			*hash = 0;
+		while(*eq == ' ' || *eq == '\t') {
+			eq++;
 		}
-		trim(eq);
+		if(*eq == '"' && strrchr(eq + 1, '"')) {
+			/* "a value" as written: spaces and " #" are kept */
+			eq++;
+			*strrchr(eq, '"') = 0;
+		} else {
+			hash = strstr(eq, " #");	/* comment after the value */
+			if(hash) {
+				*hash = 0;
+			}
+			trim(eq);
+		}
 		if(line[0]) {
 			if(p->n < PROFILE_MAX_KEYS) {
 				snprintf(p->comments[p->n], sizeof(p->comments[0]),
@@ -113,10 +122,20 @@ profile_save(const Profile *p, const char *path)
 		return -1;
 	}
 	for(i = 0; i < p->n; i++) {
+		const char	*v = p->kv[i].value;
+		size_t		n = strlen(v);
+
 		if(p->comments[i][0]) {
 			fprintf(f, "%s\n", p->comments[i]);
 		}
-		fprintf(f, "%s = %s\n", p->kv[i].key, p->kv[i].value);
+
+		if(strstr(v, " #") || v[0] == '"' || (n && (v[0] == ' ' ||
+				v[0] == '\t' || v[n - 1] == ' ' || v[n - 1] == '\t'))) {
+			/* read back as it is (a disk "Ultima #1.dsk") */
+			fprintf(f, "%s = \"%s\"\n", p->kv[i].key, v);
+		} else {
+			fprintf(f, "%s = %s\n", p->kv[i].key, v);
+		}
 	}
 	return fclose(f) == 0 ? 0 : -1;
 }

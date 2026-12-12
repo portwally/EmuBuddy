@@ -310,6 +310,7 @@ bm_switch_profile(const char *ppath, const char *name, const char *data,
 	const char	*miss;
 	SDL_IOStream	*io;
 	int		argc = 0, ac, k, tv, old_scale, i = ppath ? 0 : -1;
+	int		made_data = 0, had_cfg = 0;
 
 	/* 1. check everything first: a failed switch changes nothing */
 	if(i >= 0) {
@@ -330,8 +331,10 @@ bm_switch_profile(const char *ppath, const char *name, const char *data,
 			bm_msg(name, err);
 			return -1;
 		}
+		made_data = !bm_exists(data, 1);
 		SDL_CreateDirectory(data);
 		snprintf(cfg, sizeof(cfg), "%s/emubuddy.config", data);
+		had_cfg = bm_exists(cfg, 0);
 		io = bm_exists(data, 1) ? SDL_IOFromFile(cfg, "ab") : NULL;
 		if(!io) {
 			snprintf(err, sizeof(err), "can't write in %s", data);
@@ -340,6 +343,18 @@ bm_switch_profile(const char *ppath, const char *name, const char *data,
 		}
 		SDL_CloseIO(io);
 	}
+	ac = (i >= 0) ? argc : 1;
+	av = (i >= 0) ? argv : my_argv;
+	if(emubuddy_cli_check(ac, av) != 0) {
+		bm_msg(name, "a setting is not right");
+		if(!had_cfg && i >= 0) {	/* a refused one leaves nothing */
+			SDL_RemovePath(cfg);
+		}
+		if(made_data) {
+			SDL_RemovePath(data);
+		}
+		return -1;
+	}
 	printf("bookmarks: switching to %s\n", name);
 
 	/* 2. the machine we leave keeps its settings and battery RAM (and goes
@@ -347,10 +362,7 @@ bm_switch_profile(const char *ppath, const char *name, const char *data,
 	recent_leave();
 	config_write_config_kegs_file(0);
 
-	/* 3. the new command line, read as at start (on an error everything
-	 * stays as it was) */
-	ac = (i >= 0) ? argc : 1;
-	av = (i >= 0) ? argv : my_argv;
+	/* 3. the new command line, read as at start (checked above) */
 	if(emubuddy_cli_switch(&ac, &av) != 0) {
 		bm_msg(name, "a setting is not right");
 		return -1;
@@ -696,9 +708,19 @@ bm_disk(int slot, int drive)
 const char *
 bookmarks_name_problem(const char *name)
 {
+	size_t	n = strlen(name);
+
 	if(!name[0] || name[0] == '.' || name[0] == ' ') {
 		return "give the bookmark a name (not starting with . or a space)";
 	}
+	if(name[n - 1] == ' ' || name[n - 1] == '\t') {
+		return "a bookmark name can't end with a space";
+	}
+#ifdef _WIN32
+	if(name[n - 1] == '.') {
+		return "a bookmark name can't end with a dot";
+	}
+#endif
 #ifdef _WIN32
 	if(strpbrk(name, "/\\:*?\"<>|")) {	/* its folder is named after it */
 		return "a bookmark name can't have / \\ : * ? \" < > |";
@@ -814,6 +836,7 @@ bookmarks_write_config(const char *cfg)
 {
 	char	save_name[1100];
 	int	so = g_config_session_only, bm = g_config_bookmark;
+	int	upd = g_config_kegs_update_needed;
 
 	snprintf(save_name, sizeof(save_name), "%s", g_config_kegs_name);
 	g_config_session_only = 0;
@@ -822,7 +845,9 @@ bookmarks_write_config(const char *cfg)
 	config_set_config_kegs_name(save_name);
 	g_config_session_only = so;
 	g_config_bookmark = bm;
-	g_config_kegs_update_needed = 1;	/* the running file is saved too */
+	/* the running file is saved when it was due anyway (not rewritten on
+	 * every start: a disk that is not plugged in would lose its line) */
+	g_config_kegs_update_needed = upd;
 }
 
 int
@@ -843,7 +868,19 @@ bookmarks_save_current(const char *name, char *err, int errsize)
 		return -1;
 	}
 	SDL_CreateDirectory(bookmarks_dir());
-	bookmarks_file_for(name, path, sizeof(path));
+	bookmarks_scan();
+	if(bookmarks_find(name) >= 0) {	/* that bookmark, in its own file */
+		snprintf(path, sizeof(path), "%s",
+					bookmarks_path(bookmarks_find(name)));
+		name = bookmarks_name(bookmarks_find(name));	/* its spelling */
+	} else {
+		bookmarks_file_for(name, path, sizeof(path));
+		if(bm_exists(path, 0)) {	/* another bookmark's file */
+			snprintf(err, (size_t)errsize, "the file %s belongs to "
+				"another bookmark; choose another name", path);
+			return -1;
+		}
+	}
 	if(profile_load(&p, path) != 0) {	/* new; else keep cover etc. */
 		profile_init(&p);
 	}
@@ -885,20 +922,34 @@ bookmarks_rename_data(const char *oldname, const char *newname, char *err,
 	if(!strcmp(oldname, newname)) {
 		return 0;
 	}
+	int	running = !g_active_recent && !SDL_strcasecmp(g_active, oldname);
+
 	snprintf(from, sizeof(from), "%s/%s.data", bookmarks_dir(), oldname);
 	snprintf(to, sizeof(to), "%s/%s.data", bookmarks_dir(), newname);
-	if(bm_exists(to, 0)) {
-		snprintf(err, (size_t)errsize, "%s is there already", to);
+	/* "Theos" to "theos" is the same folder on a Mac */
+	if(bm_exists(to, 0) && SDL_strcasecmp(from, to)) {
+		snprintf(err, (size_t)errsize, "a folder %s.data is left in the "
+				"bookmarks folder; move it away first", newname);
 		return -1;
+	}
+	if(running) {
+		/* EmuBuddy's current folder is the bookmark's folder, which
+		 * Windows won't rename */
+		(void)!chdir(bookmarks_dir());
 	}
 	if(bm_exists(from, 1) && !SDL_RenamePath(from, to)) {
 		snprintf(err, (size_t)errsize, "can't rename %s", from);
+		if(running) {
+			(void)!chdir(from);
+		}
 		return -1;
 	}
-	if(!g_active_recent && !strcmp(g_active, oldname)) {
+	if(running) {
+		(void)!chdir(to);
 		snprintf(cfg, sizeof(cfg), "%s/emubuddy.config", to);
 		config_set_config_kegs_name(cfg);
 		snprintf(g_active, sizeof(g_active), "%s", newname);
+		emubuddy_cli_set_profile(newname);
 		sdl_retitle();
 	}
 	return 0;
@@ -939,24 +990,29 @@ int
 bookmarks_delete(const char *name, char *err, int errsize)
 {
 	int	i = bookmarks_find(name);
-	char	data[1300];
+	char	data[1300], cfg[1400];
 
 	if(i < 0) {
 		snprintf(err, (size_t)errsize, "no bookmark %s", name);
 		return -1;
 	}
-	if(!g_active_recent && !strcmp(g_active, name)) {
+	if(!g_active_recent && !SDL_strcasecmp(g_active, name)) {
 		snprintf(err, (size_t)errsize,
 			"%s is running - switch to another one first", name);
 		return -1;
 	}
 	if(bm_trash(bookmarks_path(i)) != 0) {
-		snprintf(err, (size_t)errsize, "can't move %s to the Trash",
+		snprintf(err, (size_t)errsize, "can't delete %s",
 							bookmarks_path(i));
 		return -1;
 	}
+	/* its settings and battery RAM go too; disks and pictures the
+	 * Launcher copied into its folder stay (another bookmark may use
+	 * them), as the Launcher's own Delete does */
 	bookmarks_data_dir(i, data, sizeof(data));
-	bm_trash(data);
+	snprintf(cfg, sizeof(cfg), "%s/emubuddy.config", data);
+	bm_trash(cfg);
+	SDL_RemovePath(data);		/* only if it is empty now */
 	printf("bookmarks: deleted %s\n", name);
 	bookmarks_scan();
 	return 0;

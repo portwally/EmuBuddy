@@ -92,7 +92,7 @@ in the drawn bar on Windows/Linux:
 ```
 Bookmarks
   Save Current Setup as Bookmark...
-  Bookmark Editor...
+  Edit Bookmarks...
   Start Chooser...
   ---------------------------------
   My Setup                 (your normal emubuddy.config)
@@ -472,3 +472,45 @@ Docs done (release still open):
 - Things that only change at program start (borderless window, high DPI,
   software renderer) are not bookmark keys; if a bookmark's `extra` holds
   one, EmuBuddy says it will apply next time.
+
+## 11. Audit fixes (2026-12-12)
+
+A second audit (Fable) of phases 0-6; all fixed:
+- Recent: the switch target is kept apart from what runs (`g_next_ref`),
+  so a refused switch no longer writes the running machine into the target
+  setup; names and refs are copied before the list is reread (no wrong
+  name, no My Setup mix-up); "is it running" goes by ref. Setup files get a
+  unique base (`setup-<t>-2` ...) and a unique title ("... (2)"); renames
+  are checked. Gone entries leave `recent.txt`.
+- Switching: the command line is checked (`emubuddy_cli_check`) before the
+  running machine is left; a refused bookmark leaves no `.data` folder.
+- Start chooser: keys go to a window only after it was opened or clicked
+  (`g_key_win` in ui.c), so Return typed for the IIgs no longer starts the
+  menu-opened chooser. With "Show this at start" off the newest waits 30
+  frames, paused, so a disk opened from the Finder starts My Setup instead.
+  Pause is ignored while the chooser waits. My Setup is not check-marked
+  while an unsaved setup runs. On Windows the suggested name has no colon.
+- Editor: Save writes to the file the bookmark came from; a name whose file
+  belongs to another bookmark is refused; a rename renames the file (case
+  changes work), moves paths inside `<name>.data/` along, puts things back
+  if a step fails, and follows in the window title; Full screen, CRT and
+  Status bar compare by meaning (no false "changed"); `statusbar = off` is
+  read as off; longer name and extra fields; a new bookmark doesn't take a
+  deleted one's battery RAM. Delete trashes the profile and the battery RAM
+  file only; disks and pictures in the folder stay. Off the Mac the
+  messages say "Deleted Bookmarks", not Trash. Running checks ignore case.
+- Names can't end with a space (or a dot on Windows). Profile values with
+  " #" or spaces at the ends are written in quotes and read back as they
+  were (profile.c, with a Launcher test).
+- Writing another config file no longer marks the running one for saving.
+- Docs: what stays with a bookmark (Control Panel; cards and disks only
+  via Save Current Setup), Drives page contents, Start Chooser and the box,
+  Finder opens, menu name.
+- Not changed: Save Current Setup keeps one shared folder (a profile has
+  one `share` key).
+- Tested headless: two setups in one second; refused switch between
+  unsaved setups; switch after My Setup changed; keys after a click on the
+  IIgs screen; Finder drop with the chooser off, and without; " #" disk
+  round trip; editor not "changed" after Save Current Setup; rename with a
+  disk inside `.data`; refused option; trailing-space name. Delete was not
+  run (it would use the real Trash). Launcher tests 5/5.

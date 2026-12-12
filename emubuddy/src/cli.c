@@ -523,6 +523,39 @@ emubuddy_cli_switch(int *pargc, char ***pargv)
 	return 0;
 }
 
+/* Would this command line be taken by emubuddy_cli_switch? Nothing
+ * changes either way. */
+int
+emubuddy_cli_check(int argc, char **argv)
+{
+	static CliState	old, fresh;
+	extern int g_ui_hide_status;	/* ui.c */
+	int		ret, ac = argc;
+	char		**av = argv;
+
+	cli_take(&old);
+	g_nout = g_nlater = g_ncheck = 0;
+	g_win_w = g_win_h = g_scale = 0;
+	g_title[0] = g_profile[0] = g_quitshot[0] = 0;
+	g_ui_hide_status = 0;
+	g_cli_switching = 1;
+	ret = emubuddy_cli(&ac, &av);
+	g_cli_switching = 0;
+	cli_take(&fresh);
+	cli_free(&fresh);
+	cli_put(&old);
+	return ret != 0 ? -1 : 0;
+}
+
+/* The running bookmark was renamed: the window title follows. */
+void
+emubuddy_cli_set_profile(const char *name)
+{
+	if(g_profile[0]) {
+		snprintf(g_profile, sizeof(g_profile), "%s", name);
+	}
+}
+
 static int	g_had_options = -1;
 
 /* EmuBuddy was started with options (the Launcher, a script, a file). */
@@ -822,8 +855,12 @@ emubuddy_cli(int *pargc, char ***pargv)
 		snprintf(dir, sizeof(dir), "%s", cfg_path);
 		slash = strrchr(dir, '/');
 #ifdef _WIN32
-		if(!slash || (strrchr(dir, '\\') > slash)) {
-			slash = strrchr(dir, '\\');
+		{
+			char	*bs = strrchr(dir, '\\');
+
+			if(bs && (!slash || bs > slash)) {
+				slash = bs;
+			}
 		}
 #endif
 		if(slash && slash != dir) {

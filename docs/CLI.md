@@ -152,7 +152,9 @@ Drop a file from the Finder / Explorer on the window and it is copied into the s
 
 Started with no options at all, EmuBuddy first shows the start window (the last ten machines and the bookmarks)
 before the IIgs runs. Any option, a disk file or `-profile` skips it, so scripts and the Launcher start straight
-away; the `-psn_...` argument old macOS versions add does not count. `-profile <name>` with the profile's
+away; the `-psn_...` argument old macOS versions add does not count. A disk opened from the Finder on a Mac comes
+as a dropped file, not an option: the start window then goes away and My Setup starts with the disk (with "Show
+this at start" off, the newest machine waits half a second for such a disk before it starts). `-profile <name>` with the profile's
 `-cfg` file (what the Launcher passes) marks the run as that bookmark: it shows in the start window's list and the
 Bookmarks menu. A run with other options that is not a bookmark is kept in the list as an unsaved machine.
 

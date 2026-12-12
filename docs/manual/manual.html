@@ -708,7 +708,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
 
     <h2>Making a bookmark</h2>
     <p>Set up the IIgs as you want it, with the Slots and Drives windows, then choose <b>Save Current Setup as Bookmark</b> from the Bookmarks menu and type a name. The bookmark keeps everything: the cards, the disks in all the drives, the memory, the speed and the shared folder. From now on it is in the menu.</p>
-    <p>Each bookmark keeps its own Control Panel settings, in the battery RAM of the IIgs. A new bookmark starts with a copy of those of My Setup. Whatever you change while a bookmark runs, in the Control Panel, the Slots window or the drives, stays with that bookmark, and My Setup stays as it was.</p>
+    <p>Each bookmark keeps its own Control Panel settings, in the battery RAM of the IIgs. Save Current Setup takes those of the running IIgs; a bookmark made in the Bookmark Editor starts with a copy of those of My Setup. What you change in the Control Panel while a bookmark runs stays with that bookmark, and My Setup stays as it was. Cards and disks you change while it runs are for this run only: the next time, the bookmark starts as it was saved. To keep them, choose Save Current Setup as Bookmark again and give the same name.</p>
     <div class="note"><span class="nt">By the way</span>Bookmarks are the games of EmuBuddy Launcher (Chapter 10). A bookmark you make in EmuBuddy is on the Launcher&rsquo;s shelf, and every game of the Launcher is in the Bookmarks menu.</div>
 
     <h2>The Bookmark Editor</h2>
@@ -717,11 +717,11 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <div class="shot"><img src="img/bookmarks-editor.png" alt=""></div>
       <figcaption>The Bookmark Editor</figcaption>
     </figure>
-    <p>The list on the left holds your bookmarks. Below it, <b>New</b> makes an empty bookmark, <b>Copy</b> makes a copy of the selected one, which is the quickest way to a second bookmark that differs in one thing, and <b>Delete</b> deletes it after asking. A deleted bookmark goes to the Trash; its disks stay where they are.</p>
+    <p>The list on the left holds your bookmarks. Below it, <b>New</b> makes an empty bookmark, <b>Copy</b> makes a copy of the selected one, which is the quickest way to a second bookmark that differs in one thing, and <b>Delete</b> deletes it after asking. The bookmark and its Control Panel settings go to the Trash (on Windows and Linux into the folder Deleted Bookmarks beside your bookmarks); its disks stay where they are.</p>
     <p>On the right are its name and three pages:</p>
     <table class="keys">
       <tr><td>Machine</td><td>The memory, the speed, the card in each slot, the speech chips, the size of the window, full screen, the CRT effect and the status bar</td></tr>
-      <tr><td>Drives</td><td>The disks in the 3.5-inch and 5.25-inch drives, and the shared folder</td></tr>
+      <tr><td>Drives</td><td>The ROM file, the disks in the 3.5-inch and 5.25-inch drives, the CD-ROM, the PC disk of the PC Transporter, the shared folder and the bridge folder</td></tr>
       <tr><td>Hard Disks</td><td>The disks in the seven hard disk drives of slot 7</td></tr>
     </table>
     <p>A setting where nothing is chosen takes the setting of My Setup. A disk file that is missing is shown in red, and the name of its page gets a <b>(!)</b>.</p>
@@ -745,7 +745,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <li>My Setup as it was before you changed its cards, disks, memory or ROM. Its old state is listed as <i>Setup of</i> with the date and time, just below My Setup.</li>
     </ul>
     <p>Select one of these and click <b>Save as Bookmark</b> to keep it as a bookmark; otherwise it leaves the list when ten newer ones have come. <b>Edit</b> opens the Bookmark Editor at the selected bookmark.</p>
-    <p>Untick <b>Show this at start</b>, and EmuBuddy starts the newest machine of the list without asking. <b>Start Chooser</b> in the Bookmarks menu opens the window again at any time, and turns it back on. When EmuBuddy Launcher starts a game, or EmuBuddy is started with options, the window does not appear. If you open a disk on EmuBuddy while it waits, My Setup starts with that disk.</p>
+    <p>Untick <b>Show this at start</b>, and EmuBuddy starts the newest machine of the list without asking. <b>Start Chooser</b> in the Bookmarks menu opens the window again at any time; tick the box there to have it at every start again. When EmuBuddy Launcher starts a game, or EmuBuddy is started with options, the window does not appear. If you open a disk on EmuBuddy while it waits, My Setup starts with that disk. The keys reach the window only while you work in it: after a click on the screen of the IIgs they go to the IIgs.</p>
   </div>
 </section>
 

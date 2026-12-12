@@ -52,7 +52,7 @@ static UiWindow	g_ed_win;
 static Profile	g_ed_p;			/* as loaded: unknown keys live here */
 static char	g_ed_orig[200];		/* its name when loaded ("" = new) */
 static char	g_ed_copy_from[200];	/* Copy: whose battery RAM to take */
-static char	g_ed_name[150], g_ed_extra[300];
+static char	g_ed_name[200], g_ed_extra[PROFILE_VAL_MAX];
 static char	g_ed_path[NPATH][600];
 static int	g_ed_sel[PROFILE_NCHOICES];
 static int	g_ed_crt, g_ed_full, g_ed_bar;
@@ -104,7 +104,8 @@ ed_fill(void)
 	}
 	g_ed_crt = is_on(profile_get(&g_ed_p, "crt"));
 	g_ed_full = is_on(profile_get(&g_ed_p, "fullscreen"));
-	g_ed_bar = strcmp(profile_get(&g_ed_p, "statusbar"), "0") != 0;
+	g_ed_bar = !profile_get(&g_ed_p, "statusbar")[0] ||
+				is_on(profile_get(&g_ed_p, "statusbar"));
 }
 
 /* The profile as the widgets have it. */
@@ -128,9 +129,18 @@ ed_build(Profile *out)
 	for(i = 0; i < NPATH; i++) {
 		set_keep(out, g_ed_paths[i].key, g_ed_path[i]);
 	}
-	set_keep(out, "crt", g_ed_crt ? "1" : "");
-	set_keep(out, "fullscreen", g_ed_full ? "1" : "");
-	set_keep(out, "statusbar", g_ed_bar ? "" : "0");
+	/* the three boxes: a value that already means what the box shows
+	 * stays as it is ("0", "off", "1", "on" ...) */
+	if(is_on(profile_get(out, "crt")) != g_ed_crt) {
+		set_keep(out, "crt", g_ed_crt ? "1" : "");
+	}
+	if(is_on(profile_get(out, "fullscreen")) != g_ed_full) {
+		set_keep(out, "fullscreen", g_ed_full ? "1" : "");
+	}
+	if((!profile_get(out, "statusbar")[0] ||
+			is_on(profile_get(out, "statusbar"))) != g_ed_bar) {
+		set_keep(out, "statusbar", g_ed_bar ? "" : "0");
+	}
 }
 
 static int
@@ -228,34 +238,92 @@ ed_save(void)
 	char		path[1300], buf[8000], err[1500], *argv[PROFILE_MAX_ARGS];
 	char		from[1400], to[1400];
 	int		renamed = g_ed_orig[0] && strcmp(g_ed_orig, g_ed_name);
+	int		other;
 
 	if((renamed || !g_ed_orig[0]) && bookmarks_name_problem(g_ed_name)) {
 		ui_message("Not saved: %s", bookmarks_name_problem(g_ed_name));
 		return -1;
 	}
-	bookmarks_file_for(g_ed_name, path, sizeof(path));
-	if((renamed || !g_ed_orig[0]) && SDL_GetPathInfo(path, NULL)) {
+	bookmarks_scan();
+	other = bookmarks_find(g_ed_name);
+	if(other >= 0 && (!g_ed_orig[0] ||
+			SDL_strcasecmp(bookmarks_path(other), g_ed_p.path))) {
 		ui_message("There is a bookmark called %s already", g_ed_name);
 		return -1;
 	}
+	if(g_ed_orig[0] && !renamed && g_ed_p.path[0]) {
+		/* the file it was loaded from, whatever it is called */
+		snprintf(path, sizeof(path), "%s", g_ed_p.path);
+	} else {
+		bookmarks_file_for(g_ed_name, path, sizeof(path));
+		/* a file of that name that is not this bookmark's own
+		 * ("Theos" to "theos" is the same file on a Mac) */
+		if(SDL_GetPathInfo(path, NULL) && (!g_ed_p.path[0] ||
+				SDL_strcasecmp(path, g_ed_p.path))) {
+			ui_message("Not saved: the file %s belongs to another "
+							"bookmark", path);
+			return -1;
+		}
+	}
 	ed_build(&t);
+	if(renamed) {
+		/* disks the Launcher copied into its folder move with it */
+		char	oldp[1400], newp[1400], v[PROFILE_VAL_MAX + 200];
+		size_t	ol;
+		int	k;
+
+		snprintf(oldp, sizeof(oldp), "%s/%s.data/", bookmarks_dir(),
+								g_ed_orig);
+		snprintf(newp, sizeof(newp), "%s/%s.data/", bookmarks_dir(),
+								g_ed_name);
+		ol = strlen(oldp);
+		for(k = 0; k < t.n; k++) {
+			if(!strncmp(t.kv[k].value, oldp, ol)) {
+				snprintf(v, sizeof(v), "%s%s", newp,
+							t.kv[k].value + ol);
+				profile_set(&t, t.kv[k].key, v);
+			}
+		}
+	}
 	if(profile_build_args(&t, "EmuBuddy", "", buf, sizeof(buf), argv,
 			PROFILE_MAX_ARGS, err, sizeof(err)) < 0) {
 		ui_message("Not saved: %s", err);
 		return -1;
 	}
 	SDL_CreateDirectory(bookmarks_dir());
+	if(!g_ed_orig[0]) {
+		/* a folder left by a deleted bookmark: its old battery RAM
+		 * is not this new one's */
+		snprintf(from, sizeof(from), "%s/%s.data/emubuddy.config",
+					bookmarks_dir(), g_ed_name);
+		if(SDL_GetPathInfo(from, NULL)) {
+			snprintf(to, sizeof(to), "%s.old", from);
+			SDL_RemovePath(to);
+			SDL_RenamePath(from, to);
+		}
+	}
 	if(renamed && bookmarks_rename_data(g_ed_orig, g_ed_name, err,
 							sizeof(err)) != 0) {
 		ui_message("Not saved: %s", err);
 		return -1;
 	}
-	if(profile_save(&t, path) != 0) {
-		ui_message("Can't write %s", path);
+	/* renamed: the file is renamed (keeps "Theos" to "theos" right) */
+	if(renamed && g_ed_p.path[0] && strcmp(g_ed_p.path, path) &&
+				!SDL_RenamePath(g_ed_p.path, path)) {
+		bookmarks_rename_data(g_ed_name, g_ed_orig, err, sizeof(err));
+		ui_message("Can't rename %s", g_ed_p.path);
 		return -1;
 	}
-	if(renamed && g_ed_p.path[0] && strcmp(g_ed_p.path, path)) {
-		SDL_RemovePath(g_ed_p.path);
+	if(profile_save(&t, path) != 0) {
+		if(renamed) {		/* put it back as it was */
+			if(g_ed_p.path[0] && strcmp(g_ed_p.path, path)) {
+				SDL_RenamePath(path, g_ed_p.path);
+			}
+			bookmarks_rename_data(g_ed_name, g_ed_orig, err,
+								sizeof(err));
+		}
+		ui_message("Can't write %s", path);
+		return -1;
 	}
 	if(renamed) {
 		recent_rename_bookmark(g_ed_orig, g_ed_name);
@@ -278,7 +346,7 @@ ed_save(void)
 	g_ed_copy_from[0] = 0;
 	bookmarks_scan();
 	g_ed_list_sel = bookmarks_find(g_ed_name);
-	if(!strcmp(bookmarks_active(), g_ed_name)) {
+	if(!SDL_strcasecmp(bookmarks_active(), g_ed_name)) {
 		ui_message("Saved %s - Switch uses the changes now", g_ed_name);
 	} else {
 		ui_message("Saved %s", g_ed_name);
@@ -371,8 +439,12 @@ del_draw(UiWindow *win, int cx, int cy)
 	int	bw = 100, by = win->h - UI_TITLE_H - 36;
 	int	i;
 
+#ifdef __APPLE__
 	snprintf(line, sizeof(line), "Move the bookmark %s to the Trash?",
 								g_ed_orig);
+#else
+	snprintf(line, sizeof(line), "Delete the bookmark %s?", g_ed_orig);
+#endif
 	ui_draw_text(cx + 16, cy + 14, line, UI_BLACK);
 	ui_draw_text(cx + 16, cy + 34,
 		"Its battery RAM goes too. The disks it uses are not touched.",
@@ -390,7 +462,11 @@ del_draw(UiWindow *win, int cx, int cy)
 			ui_message("%s", err);
 			return;
 		}
+#ifdef __APPLE__
 		ui_message("%s is in the Trash", g_ed_orig);
+#else
+		ui_message("%s is in Profiles/Deleted Bookmarks", g_ed_orig);
+#endif
 		if(bookmarks_count() == 0) {
 			ed_new(0);
 			return;
@@ -475,7 +551,7 @@ ed_draw(UiWindow *win, int cx, int cy)
 		ed_request(PA_COPY, 0);
 	}
 	if(ui_button(win, cx, cy, 112, by, 48, 24, "Delete",
-			g_ed_orig[0] && strcmp(g_ed_orig, bookmarks_active()))) {
+			g_ed_orig[0] && SDL_strcasecmp(g_ed_orig, bookmarks_active()))) {
 		del_open();
 	}
 
@@ -516,7 +592,7 @@ ed_draw(UiWindow *win, int cx, int cy)
 							sizeof(g_ed_extra));
 		y += ROW;
 		ui_draw_text(cx + RX, cy + y + 1,
-			(!strcmp(g_ed_orig, bookmarks_active()) && g_ed_orig[0]) ?
+			(!SDL_strcasecmp(g_ed_orig, bookmarks_active()) && g_ed_orig[0]) ?
 			"Running now: Switch restarts it with the changes." :
 			"Nothing chosen = My Setup's setting is used.", UI_GREY);
 	} else {
