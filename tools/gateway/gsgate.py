@@ -41,7 +41,7 @@ import gspic  # noqa: E402
 
 PIC_HOST = "gsgate.invalid"     # pictures are asked for at this made-up host; only the gateway answers it
 
-VERSION = "0.7"
+VERSION = "0.8"
 FORMAT = "2"                    # version of the mini page format (2: forms and tables, for a browser that asks)
 MAX_FETCH = 3 * 1024 * 1024     # largest page we read
 MAX_PASS = 40 * 1024 * 1024     # largest download we pass through
@@ -318,7 +318,14 @@ class Converter(HTMLParser):
         tw, th = gspic.target_size(w, h, self.pics, self.pic_width)
         # WIDTH and HEIGHT are in square "web" pixels; the browser turns them into screen lines
         size = ' WIDTH="%d" HEIGHT="%d"' % (tw, round(th / gspic.ASPECT[self.pics]))
-        q = urllib.parse.urlencode({"k": self.pics, "w": self.pic_width, "u": url})
+        # d: the width the page gives it, when that is less than the page window's. The picture is made
+        # that wide: the browser shows it in the room of WIDTH and would cut off what is wider. (The
+        # browser's full-screen view asks for k=320&w=320 and is not held to d.)
+        q = {"k": self.pics, "w": self.pic_width}
+        if tw < self.pic_width:
+            q["d"] = tw
+        q["u"] = url
+        q = urllib.parse.urlencode(q)
         return '<IMG SRC="http://%s/pic?%s"%s ALT="%s">' % (PIC_HOST, q, size, esc(alt).replace('"', "'"))
 
     def handle_startendtag(self, tag, attrs):
@@ -971,6 +978,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             kind = q["k"][0] if q["k"][0] in ("320", "640") else "640"
             width = max(16, min(640, int(q.get("w", ["600"])[0])))
+            if kind == "640" and "d" in q:          # as wide as the page shows it
+                width = max(16, min(width, int(q["d"][0])))
             src = q["u"][0]
             if not src.lower().startswith(("http://", "https://")):
                 raise ValueError("bad picture address")
