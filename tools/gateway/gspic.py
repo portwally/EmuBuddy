@@ -4,9 +4,11 @@ and pack it as an Apple Preferred Format file (the IIgs's own packed picture for
 
 Two kinds:
   "640"  640 mode, the 16 dithered colours of the standard desktop palette: for pictures inside a page.
+         With bands (Peel 1.2 and later): a palette for each band of 10 lines (20 in a picture over 160
+         lines), chosen for that band; black and white stay, so the page's text and frame look the same.
   "320"  320 mode, 16 colours chosen for the picture: for the full-screen view.
 
-    python3 gspic.py convert photo.jpg out.apf [320|640] [max width]
+    python3 gspic.py convert photo.jpg out.apf [320|640|640b] [max width]   (640b: a palette per band)
     python3 gspic.py view out.apf preview.png        what the IIgs will show, as a PNG
 
 Decoding uses Pillow if it is installed, else the macOS tool "sips". Everything else is plain Python."""
@@ -277,9 +279,12 @@ def unpack_bytes(data, want):
     return bytes(out[:want])
 
 
-def to_apf(kind, w, h, palette, lines):
-    """lines: rows of colour indexes. Returns the bytes of an Apple Preferred Format file."""
+def to_apf(kind, w, h, palettes, lines, modes=None):
+    """lines: rows of colour indexes; palettes: up to 16 colour tables; modes: each line's mode word
+    (its table in the low four bits), or None for table 0 on every line. Returns the bytes of an Apple
+    Preferred Format file."""
     mode = 0x80 if kind == "640" else 0x00
+    modes = modes or [mode] * h
     packed = []
     for line in lines:
         if kind == "640":
@@ -287,17 +292,23 @@ def to_apf(kind, w, h, palette, lines):
         else:
             raw = bytes(line[x] << 4 | line[x + 1] for x in range(0, w, 2))
         packed.append(pack_bytes(raw))
-    body = struct.pack("<HHH", mode, w, 1)
-    body += b"".join(struct.pack("<H", c) for c in palette)
+    body = struct.pack("<HHH", mode, w, len(palettes))
+    body += b"".join(struct.pack("<H", c) for pal in palettes for c in pal)
     body += struct.pack("<H", h)
-    body += b"".join(struct.pack("<HH", len(p), mode) for p in packed)
+    body += b"".join(struct.pack("<HH", len(p), m) for p, m in zip(packed, modes))
     body += b"".join(packed)
     name = b"\x04MAIN"
     return struct.pack("<I", 4 + len(name) + len(body)) + name + body
 
 
 def from_apf(d):
-    """(kind, width, height, palette, rows of colour indexes)"""
+    """(kind, width, height, palette, rows of colour indexes); palette: the first colour table"""
+    kind, w, h, tables, line_tab, rows = read_apf(d)
+    return kind, w, h, tables[0], rows
+
+
+def read_apf(d):
+    """(kind, width, height, colour tables, each line's table, rows of colour indexes)"""
     pos = 0
     while pos < len(d):
         length, = struct.unpack_from("<I", d, pos)
@@ -310,11 +321,12 @@ def from_apf(d):
     p = pos + 5 + nlen
     mode, w, ntab = struct.unpack_from("<HHH", d, p)
     p += 6
-    palette = list(struct.unpack_from("<16H", d, p))
+    tables = [list(struct.unpack_from("<16H", d, p + 32 * t)) for t in range(ntab)]
     p += 32 * ntab
     h, = struct.unpack_from("<H", d, p)
     p += 2
     sizes = [struct.unpack_from("<HH", d, p + 4 * i)[0] for i in range(h)]
+    line_tab = [min(ntab - 1, struct.unpack_from("<HH", d, p + 4 * i)[1] & 15) for i in range(h)]
     p += 4 * h
     kind = "640" if mode & 0x80 else "320"
     rows = []
@@ -325,12 +337,61 @@ def from_apf(d):
             rows.append([(b >> s) & 3 for b in raw for s in (6, 4, 2, 0)])
         else:
             rows.append([(b >> s) & 15 for b in raw for s in (4, 0)])
-    return kind, w, h, palette, rows
+    return kind, w, h, tables, line_tab, rows
 
 
 # ---- the whole job ----
 
-def convert_rows(kind, w, h, rows):
+BLACK, WHITE = 0x000, 0xFFF
+
+
+def band_sets(half):
+    """The two colour sets of one band, (A, B), each [black, x, y, white] as 12-bit values: x and y are
+    picked so that the 16 pairs (a pixel of A beside one of B) come closest to the band's pixels."""
+    ints = [[(int(r), int(g), int(b)) for r, g, b in row] for row in half]
+    cands = sorted(set(median_cut(ints, 6)))
+    cols = [rgb12(c) for c in cands]
+    sample = [p for row in half for p in row]
+    sample = sample[::max(1, len(sample) // 48)]
+    choices = [(i, j) for i in range(len(cands)) for j in range(i, len(cands))]
+    k, w = (0, 0, 0), (255, 255, 255)
+    best, best_err = None, None
+    for ia, ja in choices:
+        sa = (k, cols[ia], cols[ja], w)
+        for ib, jb in choices:
+            sb = (k, cols[ib], cols[jb], w)
+            blends = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2) for a in sa for b in sb]
+            err = 0
+            for r, g, b in sample:
+                err += min((r - c[0]) ** 2 * 3 + (g - c[1]) ** 2 * 4 + (b - c[2]) ** 2 * 3 for c in blends)
+                if best_err is not None and err >= best_err:
+                    break
+            if best_err is None or err < best_err:
+                best_err, best = err, ((ia, ja), (ib, jb))
+    (ia, ja), (ib, jb) = best
+    return [BLACK, cands[ia], cands[ja], WHITE], [BLACK, cands[ib], cands[jb], WHITE]
+
+
+def band_height(h):
+    """Lines a band: 10 (one of Peel's strips), or 20 and more so that there are no more than 16."""
+    return 10 * -(-h // 160)
+
+
+def convert_rows(kind, w, h, rows, bands=False):
+    if kind == "640" and bands:
+        bh = band_height(h)
+        palettes, lines, modes = [], [], []
+        for n, top in enumerate(range(0, h, bh)):
+            part = rows[top:top + bh]
+            half = [[tuple((row[x][k] + row[x + 1][k]) / 2 for k in range(3)) for x in range(0, w, 2)] for row in part]
+            sa, sb = band_sets(half)
+            combos = [(i << 2 | j, tuple((rgb12(sa[i])[k] + rgb12(sb[j])[k]) / 2 for k in range(3)))
+                      for i in range(4) for j in range(4)]
+            pairs = dither(half, w // 2, len(part), lambda x: combos)
+            lines += [[v for p in line for v in (p >> 2, p & 3)] for line in pairs]
+            palettes.append((sa + sb) * 2)        # entries 0-3 and 8-11: even pixels, 4-7 and 12-15: odd
+            modes += [0x80 | n] * len(part)
+        return to_apf(kind, w, h, palettes, lines, modes)
     if kind == "640":
         # A pair of neighbouring pixels (one from each colour set) blends into one of 16 "dithered
         # colours". Pictures are reduced pair by pair, which gives far truer colours than pixel by pixel.
@@ -342,27 +403,28 @@ def convert_rows(kind, w, h, rows):
         half = [[tuple((row[x][k] + row[x + 1][k]) / 2 for k in range(3)) for x in range(0, w, 2)] for row in rows]
         pairs = dither(half, w // 2, h, lambda x: combos)
         lines = [[v for p in line for v in (p >> 2, p & 3)] for line in pairs]
-        return to_apf(kind, w, h, PAL640, lines)
+        return to_apf(kind, w, h, [PAL640], lines)
     pal = median_cut(rows, 16)
     table = [(i, rgb12(c)) for i, c in enumerate(pal)]
     lines = dither(rows, w, h, lambda x: table)
-    return to_apf(kind, w, h, pal, lines)
+    return to_apf(kind, w, h, [pal], lines)
 
 
-def convert_file(path, kind="640", max_w=600):
+def convert_file(path, kind="640", max_w=600, bands=False):
     w, h, rows = load_rgb(path, kind, max_w)
-    return convert_rows(kind, w, h, rows), w, h
+    return convert_rows(kind, w, h, rows, bands), w, h
 
 
 def preview_png(apf):
     """What the IIgs screen shows, as a PNG with square pixels (640 wide scale)."""
-    kind, w, h, pal, rows = from_apf(apf)
+    kind, w, h, tables, line_tab, rows = read_apf(apf)
     xs = 1 if kind == "640" else 2
     out_w = w * xs
     out_h = round(h * 2.4)
     raw = bytearray()
     for y in range(out_h):
-        row = rows[min(h - 1, int(y / 2.4))]
+        n = min(h - 1, int(y / 2.4))
+        row, pal = rows[n], tables[line_tab[n]]
         raw.append(0)
         if kind == "640":                       # a monitor blends each pair of pixels; show that
             for x in range(0, w, 2):
@@ -381,8 +443,10 @@ def preview_png(apf):
 
 if __name__ == "__main__":
     if len(sys.argv) >= 4 and sys.argv[1] == "convert":
-        kind = sys.argv[4] if len(sys.argv) > 4 else "640"
-        data, w, h = convert_file(sys.argv[2], kind, int(sys.argv[5]) if len(sys.argv) > 5 else 600)
+        kind = sys.argv[4] if len(sys.argv) > 4 else "640"      # "640b": 640 with a palette per band
+        bands = kind == "640b"
+        kind = "640" if bands else kind
+        data, w, h = convert_file(sys.argv[2], kind, int(sys.argv[5]) if len(sys.argv) > 5 else 600, bands)
         open(sys.argv[3], "wb").write(data)
         print("%s: %d x %d in %s mode, %d bytes" % (sys.argv[3], w, h, kind, len(data)))
     elif len(sys.argv) == 4 and sys.argv[1] == "view":

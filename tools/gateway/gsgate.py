@@ -41,7 +41,7 @@ import gspic  # noqa: E402
 
 PIC_HOST = "gsgate.invalid"     # pictures are asked for at this made-up host; only the gateway answers it
 
-VERSION = "0.8"
+VERSION = "0.9"
 FORMAT = "2"                    # version of the mini page format (2: forms and tables, for a browser that asks)
 MAX_FETCH = 3 * 1024 * 1024     # largest page we read
 MAX_PASS = 40 * 1024 * 1024     # largest download we pass through
@@ -115,11 +115,12 @@ INLINE = {"b": "B", "strong": "B", "i": "I", "em": "I", "cite": "I", "u": "U", "
 
 
 class Converter(HTMLParser):
-    def __init__(self, base, main_only, pics=None, pic_width=600, forms=False, tables=False, flat=()):
+    def __init__(self, base, main_only, pics=None, pic_width=600, forms=False, tables=False, flat=(), bands=False):
         super().__init__(convert_charrefs=True)
         self.base = base
         self.pics = pics            # None: no pictures (Webber); "640": pictures for the page window
         self.pic_width = pic_width
+        self.bands = bands          # the browser shows a palette for each band of a picture (Peel 1.2)
         self.want_forms = forms     # the browser can show a form's text box (Peel 1.1)
         self.want_tables = tables   # and lay out a table whose cells have widths
         self.flat = flat            # tables (by number) that are not simple enough: lines of text, as before
@@ -324,6 +325,8 @@ class Converter(HTMLParser):
         q = {"k": self.pics, "w": self.pic_width}
         if tw < self.pic_width:
             q["d"] = tw
+        if self.bands and self.pics == "640":
+            q["b"] = 1                  # a palette for each band of the picture
         q["u"] = url
         q = urllib.parse.urlencode(q)
         return '<IMG SRC="http://%s/pic?%s"%s ALT="%s">' % (PIC_HOST, q, size, esc(alt).replace('"', "'"))
@@ -729,7 +732,7 @@ def table_markup(rows, total=600):
     return out
 
 
-def convert(text, url, pics=None, pic_width=600, allow_lan=False, forms=False, tables=False):
+def convert(text, url, pics=None, pic_width=600, allow_lan=False, forms=False, tables=False, bands=False):
     """A web page as mini HTML (format 2; forms and tables only for a browser that asks for them)."""
     low = text.lower()
     main_only = bool(re.search(r"<(main|article)[\s>]|role=[\"']main[\"']", low))
@@ -737,7 +740,7 @@ def convert(text, url, pics=None, pic_width=600, allow_lan=False, forms=False, t
         flat = set()
         for again in range(6):      # (a table that is not simple is known only at its end)
             # tables in tables, level after level: after five readings all of them are text
-            c = Converter(url, attempt, pics, pic_width, forms, tables and again < 5, frozenset(flat))
+            c = Converter(url, attempt, pics, pic_width, forms, tables and again < 5, frozenset(flat), bands)
             try:
                 c.feed(text)
                 c.close()
@@ -896,12 +899,13 @@ def cached_fetch(url):
     return result
 
 
-_pics = {}                      # (kind, width, url) -> converted picture
+_pics = {}                      # (kind, width, url, bands) -> converted picture
 
 
-def picture(kind, width, url):
-    """The picture at url as an Apple Preferred Format file for the IIgs."""
-    key = (kind, width, url)
+def picture(kind, width, url, bands=False):
+    """The picture at url as an Apple Preferred Format file for the IIgs (bands: a palette for each
+    band of lines, for a 640 mode picture)."""
+    key = (kind, width, url, bands)
     if key in _pics:
         return _pics[key]
     _final, _ctype, body, _is_page = cached_fetch(url)
@@ -910,7 +914,7 @@ def picture(kind, width, url):
         path = os.path.join(tmp, "in" + (ext if 1 < len(ext) <= 5 else ".img"))
         with open(path, "wb") as f:
             f.write(body)
-        data, _w, _h = gspic.convert_file(path, kind, width)
+        data, _w, _h = gspic.convert_file(path, kind, width, bands)
     if len(_pics) > 200:
         _pics.clear()
     _pics[key] = data
@@ -941,7 +945,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def client_wants(self):
         """What the browser can show, from the header Peel sends (a browser without it gets text only):
-        X-GSGate-Client: pictures=640; width=600; forms=1; tables=1"""
+        X-GSGate-Client: pictures=640; width=600; forms=1; tables=1; bands=1"""
         opts = dict(p.strip().split("=", 1) for p in self.headers.get("X-GSGate-Client", "").split(";") if "=" in p)
         kind = opts.get("pictures")
         try:
@@ -949,7 +953,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             width = 600
         return {"pics": kind if kind in ("320", "640") else None, "pic_width": width,
-                "forms": opts.get("forms") == "1", "tables": opts.get("tables") == "1"}
+                "forms": opts.get("forms") == "1", "tables": opts.get("tables") == "1",
+                "bands": opts.get("bands") == "1"}
 
     def send_post(self, url):
         """A form sent with POST. The browser asks with GET (all it can do):
@@ -985,7 +990,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("bad picture address")
             if not target_allowed(urllib.parse.urlsplit(src).hostname or "", self.server.lan):
                 raise ValueError("not allowed")
-            data = picture(kind, width, src)
+            data = picture(kind, width, src, kind == "640" and q.get("b", ["0"])[0] == "1")
         except Exception as e:
             self.send_page(404, message("No picture", str(e)))
             return
