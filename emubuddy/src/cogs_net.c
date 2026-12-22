@@ -998,6 +998,25 @@ peek(curl_socket_t fd)
 #endif
 }
 
+/* Linux: a reset whose error was already reported looks like an orderly close
+ * to recv(). poll() still tells them apart: only after a reset are both
+ * directions shut. Elsewhere the error stays or POLLHUP means something else. */
+static int
+was_reset(curl_socket_t fd)
+{
+#ifdef __linux__
+	struct pollfd	pfd;
+
+	memset(&pfd, 0, sizeof(pfd));
+	pfd.fd = fd;
+	pfd.events = POLLIN;
+	return poll(&pfd, 1, 0) > 0 && (pfd.revents & (POLLHUP | POLLERR));
+#else
+	(void)fd;
+	return 0;
+#endif
+}
+
 /* Moves bytes both ways until one side closes; returns the reason */
 static int
 socket_loop(Job *j, CURL *c, curl_socket_t fd)
@@ -1074,8 +1093,14 @@ socket_loop(Job *j, CURL *c, curl_socket_t fd)
 				 * TLS's own goodbye. Some builds of libcurl
 				 * take that for an error; here it is a close
 				 * like any other, and only a reset is not. */
+				if(waiting == -2) {
+					/* Linux reports a reset only once: peek()
+					 * took it, and libcurl saw a plain end */
+					return E_CONN_REFUSED;
+				}
 				if(rc && (j->flags & CON_TLS) && (waiting == 0 ||
-					(waiting == -1 && peek(fd) == 0))) {
+					(waiting == -1 && !was_reset(fd) &&
+					peek(fd) == 0))) {
 					rc = CURLE_OK;
 				}
 				return rc ? E_CONN_REFUSED : 0;
