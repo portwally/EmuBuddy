@@ -219,6 +219,57 @@ if(SLIRP_FOUND)
     target_link_libraries(test_uthernet2 PRIVATE PkgConfig::SLIRP)
 endif()
 
+# libcurl for the CoGS card (hostcurl.c): the system's on macOS; on Linux only
+# its headers are needed here, the library is loaded at run time; on Windows a
+# small static one, built from source, with the TLS of Windows (no extra DLLs).
+# Without libcurl the build still works; the card then has no network.
+add_library(emubuddy_hostcurl STATIC hostcurl.c)
+target_include_directories(emubuddy_hostcurl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+if(WIN32)
+    include(FetchContent)
+    FetchContent_Declare(curl
+        GIT_REPOSITORY https://github.com/curl/curl.git
+        GIT_TAG curl-8_24_0
+        GIT_SHALLOW TRUE)
+    foreach(opt BUILD_CURL_EXE BUILD_EXAMPLES BUILD_LIBCURL_DOCS BUILD_MISC_DOCS
+            ENABLE_CURL_MANUAL CURL_USE_LIBPSL CURL_USE_LIBSSH2 CURL_ZLIB
+            CURL_BROTLI CURL_ZSTD USE_NGHTTP2 USE_LIBIDN2)
+        set(${opt} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    foreach(opt HTTP_ONLY CURL_USE_SCHANNEL CURL_DISABLE_INSTALL BUILD_STATIC_LIBS)
+        set(${opt} ON CACHE BOOL "" FORCE)
+    endforeach()
+    set(EB_SHARED_BEFORE ${BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS OFF)
+    FetchContent_MakeAvailable(curl)
+    set(BUILD_SHARED_LIBS ${EB_SHARED_BEFORE})
+    target_link_libraries(emubuddy_hostcurl PUBLIC CURL::libcurl_static)
+    set(EB_CURL_FOUND ON)
+else()
+    find_package(CURL QUIET)
+    set(EB_CURL_FOUND ${CURL_FOUND})
+    if(CURL_FOUND AND APPLE)
+        target_link_libraries(emubuddy_hostcurl PUBLIC CURL::libcurl)
+    elseif(CURL_FOUND)
+        target_include_directories(emubuddy_hostcurl PUBLIC ${CURL_INCLUDE_DIRS})
+        target_compile_definitions(emubuddy_hostcurl PRIVATE EMUBUDDY_CURL_DLOPEN)
+        target_link_libraries(emubuddy_hostcurl PUBLIC ${CMAKE_DL_LIBS})
+    endif()
+endif()
+if(EB_CURL_FOUND)
+    target_compile_definitions(emubuddy_hostcurl PUBLIC EMUBUDDY_HAVE_CURL)
+    message(STATUS "EmuBuddy: libcurl for the CoGS card")
+else()
+    message(STATUS "EmuBuddy: libcurl not found - CoGS card without network")
+endif()
+
+# Test of libcurl (not built by default; tests/run_hostcurl.py runs it against
+# a small web server of its own):
+#   cmake --build build --target test_hostcurl
+#   python3 emubuddy/src/tests/run_hostcurl.py build/test_hostcurl
+add_executable(test_hostcurl EXCLUDE_FROM_ALL tests/test_hostcurl.c)
+target_link_libraries(test_hostcurl PRIVATE emubuddy_hostcurl)
+
 # Host test for the FujiNet connection (fujinet.c):
 #   cmake --build build --target test_fujinet && build/test_fujinet
 if(NOT WIN32)

@@ -83,7 +83,7 @@ documentation.
 | **PC Transporter** (Applied Engineering) | a PC-XT (NEC V30, 768 KB, CGA) on a card | MS-DOS and PC programs on the IIgs | large | MAME's card (BSD-3) runs DOS and Windows 3.0 since 2026-09; plan: `docs/PCTRANSPORTER_PLAN.md`; done 2026-11-28 |
 | **ComputerEyes/2** (Digital Vision) | video digitizer: grey photos from a camera | the IIgs takes photos with the computer's camera | medium | MAME's card (BSD-3), SDL3 camera; plan: `docs/COMPUTEREYES_PLAN.md`; done |
 | **Color ComputerEyes GS** (Digital Vision) | colour video digitizer for the IIgs: Super Hi-Res 320×200 | colour photos from the camera with Digital Vision's own GS/OS program (ComputerEyes 3.12) | medium | **phase 1 done** (card, Slots choice CE GS, CLI `-sl3 ceyesgs`; tested with EYES 3.12); camera, preview and manual to do. Own code from markadev's register description and the EYES disassembly; plan: `docs/COLORCOMPUTEREYES_PLAN.md` |
-| **CoGS** | open item from the FujiNet work | — | — | ask its author first (see `docs/FUJINET_PLAN.md`) |
+| **CoGS** (Rob Perissi) | network card: HTTPS, JSON, sockets, network disks | programs written for the card, disks from web servers | large | registers and protocol are published since; slot ROM, menu and desk accessory are not; plan: `docs/COGS_PLAN.md` |
 
 Not useful in an emulator: clock cards (the IIgs has a clock), Super Serial Card (the IIgs has two serial ports), Disk
 II controller cards (the IIgs has its own), RamWorks and other IIe memory cards, Z-80 cards (no IIgs software needs

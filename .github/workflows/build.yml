@@ -59,6 +59,10 @@ jobs:
           ./build/launcher/test_attract
           ./build/launcher/test_jpeg
           ./build/launcher/test_lang
+      - name: Test libcurl (for the CoGS card)
+        run: |
+          cmake --build build --target test_hostcurl
+          python3 emubuddy/src/tests/run_hostcurl.py build/test_hostcurl
       - name: Package (.dmg)
         run: cd build && cpack
       - name: Start test (the apps from the .dmg)
@@ -122,7 +126,7 @@ jobs:
             libdrm-dev libgbm-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev \
             libpulse-dev libasound2-dev libpipewire-0.3-dev libsndio-dev \
             libdbus-1-dev libudev-dev libibus-1.0-dev \
-            pkg-config libslirp-dev
+            pkg-config libslirp-dev libcurl4-openssl-dev
       - name: Configure (SDL3 built from source via FetchContent)
         run: |
           ARGS=""
@@ -132,6 +136,10 @@ jobs:
           cmake -G Ninja -B build -S emubuddy/src $ARGS
       - name: Build
         run: cmake --build build --target gsplus-sdl emubuddy-launcher
+      - name: Test libcurl (for the CoGS card)
+        run: |
+          cmake --build build --target test_hostcurl
+          python3 emubuddy/src/tests/run_hostcurl.py build/test_hostcurl
       - name: Collect the libraries for the download
         # SDL3 (built above) and libslirp go into the archive, next to the
         # programs, which look for libraries in their own folder first.
@@ -204,6 +212,8 @@ jobs:
           cmake -G Ninja -B build -S emubuddy/src $ARGS
       - name: Build
         run: cmake --build build --target gsplus-sdl emubuddy-launcher
+      - name: Build the libcurl test (for the CoGS card)
+        run: cmake --build build --target test_hostcurl
       - name: Collect the DLLs for the download
         # Everything the programs load from MSYS2 (the MinGW runtime, libslirp
         # and what it needs) goes into the .zip, so it runs on a plain Windows.
@@ -215,6 +225,12 @@ jobs:
           done | grep '^/ucrt64/' | sort -u | xargs -I{} cp {} build/bundle/
           ls -la build/bundle
           ls build/bundle/libslirp*.dll
+      - name: Test libcurl
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\build\bundle;$env:PATH"
+          python emubuddy/src/tests/run_hostcurl.py build/test_hostcurl.exe
+          if ($LASTEXITCODE -ne 0) { throw "the libcurl test failed" }
       - name: Package (.zip)
         run: cd build && cpack
       - name: Start test (the programs from the .zip, as on a plain Windows)
