@@ -119,6 +119,7 @@ set(GSPLUS_CORE_SOURCES
     votrax/votrax.c
     pctransporter.c
     transdrive.c
+    cogs.c
     romfile.c
     compile_time.c
 )
@@ -269,6 +270,10 @@ endif()
 #   python3 emubuddy/src/tests/run_hostcurl.py build/test_hostcurl
 add_executable(test_hostcurl EXCLUDE_FROM_ALL tests/test_hostcurl.c)
 target_link_libraries(test_hostcurl PRIVATE emubuddy_hostcurl)
+
+# Host test for the CoGS card (cogs.c), not built by default:
+#   cmake --build build --target test_cogs && build/test_cogs
+add_executable(test_cogs EXCLUDE_FROM_ALL tests/test_cogs.c cogs.c)
 
 # Host test for the FujiNet connection (fujinet.c):
 #   cmake --build build --target test_fujinet && build/test_fujinet

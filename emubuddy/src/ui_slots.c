@@ -22,6 +22,7 @@ extern int	g_ceyesgs_slot;		/* ceyesgs.c: Color ComputerEyes GS */
 extern char	*g_ceyes2_picture;	/* ceyes2.c: "" = the camera */
 extern int	g_pctransporter_slot;	/* pctransporter.c */
 void		pctransporter_attach(int slot);
+#include "cogs.h"
 extern int	g_config_kegs_update_needed;
 void		cfg_file_update_ptr(char **strptr, const char *str, int need_update);
 void		scc_config_changed(int port, int cfg_changed, int remote_changed,
@@ -80,6 +81,9 @@ slot_current(int i)
 						(g_voc_enable ? 1 : 0);
 	case 3:	/* 1 Mockingboard, 2 Phasor (g_slot4_mockingboard), 3 Uthernet II,
 		 * 4 PC Transporter */
+		if(g_cogs_slot == 4) {	/* the CoGS card: only by -sl4 so far */
+			return -1;
+		}
 		if(g_pctransporter_slot == 4) {
 			return 4;
 		}
@@ -163,6 +167,10 @@ apply(void)
 	g_uthernet2_slot = (g_pend[2] == 3) ? 3 : (g_pend[3] == 3) ? 4 : 0;
 	g_pctransporter_slot = (g_pend[3] == 4) ? 4 : 0;
 	pctransporter_attach(g_pctransporter_slot);	/* in or out at once */
+	if(g_pend[3] >= 0) {	/* another choice for slot 4: the CoGS card goes */
+		g_cogs_slot = 0;
+		cogs_attach(0);
+	}
 	g_slot7_scsi = g_pend[6];	/* 0 empty, 1 hard disk card, 2 HS SCSI */
 	g_config_kegs_update_needed = 1;
 	if(restart) {

@@ -37,7 +37,8 @@ extern word32	g_mem_size_exp;
 extern byte	g_bram[2][256];
 extern char	g_config_kegs_name[];
 extern char	*g_bridge_root;
-void	pctransporter_attach(int slot);
+void	config_slot4_cards(void);	/* config.c */
+#include "cogs.h"
 void	ui_auto_share(void);
 void	ui_auto_bridge(void);
 void	sdl_switch_window(int old_scale);
@@ -409,7 +410,7 @@ bm_switch_profile(const char *ppath, const char *name, const char *data,
 	g_cfg_no_rom_reload = 0;
 
 	/* 6. cards that are set up when they come in */
-	pctransporter_attach(g_pctransporter_slot);
+	config_slot4_cards();
 	ceyes2_reset();
 	ceyesgs_reset();
 	uthernet2_reset();
@@ -493,12 +494,12 @@ bookmarks_state_log(void)
 	}
 	printf("bmstate: active=\"%s\" cfg=%s rom=%d ram=%uK speed=%d zip=%d "
 		"ser=%d,%d s3:uth=%d ss=%d voc=%d ce2=%d cegs=%d s4:mb=%d pct=%d "
-		"fuji=%d s7=%d bram=%08x bridge=%s\n", g_active, g_config_kegs_name,
+		"cogs=%d fuji=%d s7=%d bram=%08x bridge=%s\n", g_active, g_config_kegs_name,
 		g_rom_version, (unsigned)(g_mem_size_exp >> 10), g_limit_speed,
 		g_zip_speed_mhz, g_serial_cfg[0], g_serial_cfg[1],
 		g_uthernet2_slot, g_secondsight, g_voc_enable, g_ceyes2_slot,
 		g_ceyesgs_slot, g_slot4_mockingboard, g_pctransporter_slot,
-		g_fujinet_slot, g_slot7_scsi, sum,
+		g_cogs_slot, g_fujinet_slot, g_slot7_scsi, sum,
 		(g_bridge_root && g_bridge_root[0]) ? "on" : "off");
 	for(slot = 5; slot <= 7; slot++) {
 		nd = (slot == 7) ? MAX_C7_DISKS : 2;
@@ -780,7 +781,8 @@ bookmarks_build_current(void *pv)
 	profile_set(p, "sl3", g_uthernet2_slot == 3 ? "uthernet2" :
 		g_secondsight ? "secondsight" : g_ceyes2_slot == 3 ? "ceyes2" :
 		g_ceyesgs_slot == 3 ? "ceyesgs" : g_voc_enable ? "voc" : "none");
-	profile_set(p, "sl4", g_slot4_mockingboard == 1 ? "mockingboard" :
+	profile_set(p, "sl4", g_cogs_slot == 4 ? "cogs" :
+		g_slot4_mockingboard == 1 ? "mockingboard" :
 		g_slot4_mockingboard == 2 ? "phasor" :
 		g_uthernet2_slot == 4 ? "uthernet2" :
 		g_pctransporter_slot == 4 ? "pctransporter" : "none");

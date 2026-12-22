@@ -196,6 +196,7 @@ int	g_uthernet2_slot = 4;		/* slot of the Uthernet II card, 0 = none */
 extern int g_pctransporter_slot;	/* pctransporter.c: its slot, 0 = none */
 void	pctransporter_attach(int slot);
 void	pctransporter_set_rom_dir(const char *iigs_rom);
+#include "cogs.h"			/* the CoGS card: its slot and settings */
 extern char *g_ceyes2_picture;	/* ceyes2.c: picture instead of the camera */
 extern char *g_pct_cga_rom;		/* pctransporter.c: the CGA ROM file */
 extern char *g_pct_flop1, *g_pct_flop2;	/* pctransporter.c: TransDrive disks */
@@ -496,6 +497,9 @@ Cfg_menu g_cfg_main_menu[] = {
 		CFGTYPE_INT },
 { "PC Transporter slot,0,None,4,Slot 4", KNMP(g_pctransporter_slot),
 		CFGTYPE_INT },
+{ "CoGS card slot,0,None,4,Slot 4", KNMP(g_cogs_slot), CFGTYPE_INT },
+{ "CoGS card settings", KNMP(g_cogs_prefs), CFGTYPE_STR },
+{ "CoGS card address settings", KNMP(g_cogs_cardcfg), CFGTYPE_STR },
 { "PC Transporter CGA ROM", KNMP(g_pct_cga_rom), CFGTYPE_STR },
 { "ComputerEyes/2 picture", KNMP(g_ceyes2_picture), CFGTYPE_STR },
 { "PC Transporter TransDrive 1 (5.25\")", KNMP(g_pct_flop1), CFGTYPE_STR },
@@ -1519,6 +1523,26 @@ cfg_find_rom_in_data_folder(char *out, int outsize)
 	return 0;
 }
 
+/* EmuBuddy: slot 4 holds one card. Settles which one the settings mean and
+ * plugs in the PC Transporter or the CoGS card, or takes them out. */
+void
+config_slot4_cards(void)
+{
+	/* the Uthernet II is in slot 4 by default and would answer first */
+	if(g_cogs_slot == 4) {
+		g_slot4_mockingboard = 0;
+		g_pctransporter_slot = 0;
+		if(g_uthernet2_slot == 4) {
+			g_uthernet2_slot = 0;
+		}
+	}
+	if(g_pctransporter_slot == 4) {
+		g_slot4_mockingboard = 0;
+	}
+	pctransporter_attach(g_pctransporter_slot);
+	cogs_attach(g_cogs_slot);
+}
+
 void
 config_load_roms()
 {
@@ -1598,12 +1622,8 @@ config_load_roms()
 	if(hsscsi_attach(g_slot7_scsi == 2, &g_cfg_tmp_path[0]) != 0) {
 		g_slot7_scsi = 1;
 	}
-	/* EmuBuddy: the PC Transporter (slot 4 holds it or the Mockingboard) */
-	if(g_pctransporter_slot == 4) {
-		g_slot4_mockingboard = 0;
-	}
 	pctransporter_set_rom_dir(&g_cfg_tmp_path[0]);	/* the CGA ROM may be there */
-	pctransporter_attach(g_pctransporter_slot);
+	config_slot4_cards();
 	for(i = 0; (g_slot7_scsi == 1) && i < 256; i++) {
 		// Place HD PROM in slot 7 (only if the SCSI card is plugged in)
 		g_rom_cards_ptr[0x700 + i] = g_rom_c700[i];

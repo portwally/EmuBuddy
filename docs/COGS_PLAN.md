@@ -5,7 +5,7 @@ does the network work itself: Wi-Fi, TCP, TLS, HTTPS, JSON. The IIgs talks to it
 a disk drive whose disk images come from a web server, and it plays music and radio streams.
 
 Written 2026-12-22 from the CoGS Technical Reference (firmware 1.53, revision 50, https://a2cogs.com/docs/techref.md).
-Phase 0 is done (section 8). Chapter numbers below are those of the Technical Reference.
+Phases 0 and 1 are done (sections 8 and 9). Chapter numbers below are those of the Technical Reference.
 
 ## 1. What is published, and what is not
 
@@ -115,4 +115,37 @@ ranged PUT, a raw socket, refusing a wrong certificate. All pass on macOS, there
 server. A raw TLS socket must have ALPN switched off: otherwise libcurl agrees on HTTP/2 and `curl_easy_recv` crashes in
 macOS's libcurl 8.7.1. The run-time loading for Linux was tried on the Mac, with and without the library. The Windows
 test program was built with MinGW on the Mac: static curl 8.24.0, only DLLs that Windows itself has; it has not been run.
-The CI now runs the test on all four platforms, and has not done so yet.
+The CI
+ran the test on Windows and on both Linux versions, where it passed (run 51003848295); GitHub had no Mac machine free for that
+run.
+
+## 9. Results of phase 1 (2026-12-22)
+
+`cogs.c` is the card: the 16 registers, both FIFOs, frames, errors and resync, and the commands that need no network.
+`-sl4 cogs` puts it into slot 4 and takes the other cards out of that slot. `tests/test_cogs.c` drives it through its
+registers (407 checks). `EMUBUDDY_COGS_LOG=1` prints every frame.
+
+**Choices**
+
+- PING reports only hash and random as available. Each later phase adds its bits.
+- The link is down and Wi-Fi join and save answer 11, unsupported. A scan finds no networks. A network name or password
+  is never stored.
+- `$50`-`$5B` answer with their own opcode and code 11; commands that have no reply stay silent; everything else gets
+  the ERROR event with code 11. No command is left without its answer.
+- PREFS and CARDCFG are kept in EmuBuddy's config file (`g_cogs_prefs`, `g_cogs_cardcfg`).
+- Memory, temperature and voltage in STATUS are fixed numbers; the serial number in CARD_INFO is 0.
+- `$C400` reads `$FF`: no slot ROM until phase 3, so that the IIgs doesn't take the card for a disk.
+- The Slots window and the Launcher don't offer the card yet (phase 5). Both leave it in place; choosing another card
+  for slot 4 takes it out. Bookmarks keep it.
+
+**In the IIgs** (headless, on copies)
+
+- SDK programs at 2.8, 16 and 128 MHz, with the same frames at each speed: PING and SERVICES work. CATALOG, SOCKET,
+  WEATHER, VOLUME and STREAM end with an error message, as they should for now. None hangs.
+- GS/OS 6.1 starts with the card in. The CoGS Status desk accessory shows the card, its services and the time. The CoGS
+  control panel opens; time zone, Auto-sync, Scan and Join each get a proper answer.
+- The card's settings outlive a restart when they are in the config file: with `-save` or in a bookmark. A plain start
+  with command-line options saves nothing, as with every other setting.
+- A boot program sends two PINGs with `sta DATA,x` while a reply is waiting: both replies arrive whole at 1, 2.8, 8 and
+  128 MHz, so the byte the store reads does go back.
+- Not tried: the classic desk accessory (it lives in the card's own ROM) and a real IIgs with the same programs.

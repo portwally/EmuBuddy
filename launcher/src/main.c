@@ -1001,6 +1001,10 @@ edit_save(void)
 	set_keep(&g_e.p, "description", g_e.desc);
 	set_keep(&g_e.p, "extra", g_e.extra);
 	for(i = 0; i < NCH; i++) {
+		if(g_ch[i].sel < 0 && idx_of(&g_ch[i],
+				profile_get(&g_e.p, g_ch[i].key)) < 0) {
+			continue;	/* a value this window doesn't know stays */
+		}
 		set_keep(&g_e.p, g_ch[i].key, g_ch[i].sel >= 0 ? g_ch[i].labels[g_ch[i].sel] : "");
 	}
 	for(i = 0; i < NPF; i++) {

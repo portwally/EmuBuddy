@@ -59,8 +59,10 @@ jobs:
           ./build/launcher/test_attract
           ./build/launcher/test_jpeg
           ./build/launcher/test_lang
-      - name: Test libcurl (for the CoGS card)
+      - name: Test the CoGS card and libcurl
         run: |
+          cmake --build build --target test_cogs
+          ./build/test_cogs
           cmake --build build --target test_hostcurl
           python3 emubuddy/src/tests/run_hostcurl.py build/test_hostcurl
       - name: Package (.dmg)
@@ -136,8 +138,10 @@ jobs:
           cmake -G Ninja -B build -S emubuddy/src $ARGS
       - name: Build
         run: cmake --build build --target gsplus-sdl emubuddy-launcher
-      - name: Test libcurl (for the CoGS card)
+      - name: Test the CoGS card and libcurl
         run: |
+          cmake --build build --target test_cogs
+          ./build/test_cogs
           cmake --build build --target test_hostcurl
           python3 emubuddy/src/tests/run_hostcurl.py build/test_hostcurl
       - name: Collect the libraries for the download
@@ -212,8 +216,10 @@ jobs:
           cmake -G Ninja -B build -S emubuddy/src $ARGS
       - name: Build
         run: cmake --build build --target gsplus-sdl emubuddy-launcher
-      - name: Build the libcurl test (for the CoGS card)
-        run: cmake --build build --target test_hostcurl
+      - name: Test the CoGS card, build the libcurl test
+        run: |
+          cmake --build build --target test_cogs test_hostcurl
+          ./build/test_cogs.exe
       - name: Collect the DLLs for the download
         # Everything the programs load from MSYS2 (the MinGW runtime, libslirp
         # and what it needs) goes into the .zip, so it runs on a plain Windows.
