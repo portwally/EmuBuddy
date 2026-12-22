@@ -410,7 +410,7 @@ const ProfileChoice g_profile_choices[PROFILE_NCHOICES] = {
 	{ "sl1", "Slot 1 printer", 4, { "none", "imagewriter", "postscript", "modem" }, 0 },
 	{ "sl2", "Slot 2 modem", 4, { "none", "modem", "imagewriter", "fujinet" }, 0 },
 	{ "sl3", "Slot 3", 6, { "none", "uthernet2", "voc", "secondsight", "ceyes2", "ceyesgs" }, 0 },
-	{ "sl4", "Slot 4", 5, { "none", "mockingboard", "phasor", "uthernet2", "pctransporter" }, 0 },
+	{ "sl4", "Slot 4", 6, { "none", "mockingboard", "phasor", "uthernet2", "pctransporter", "cogs" }, 0 },
 	{ "mbspeech", "Speech chips", 3, { "0", "1", "2" }, -1 },
 	{ "sl7", "Slot 7", 3, { "none", "scsi", "hsscsi" }, 1 },	/* scsi: the hard disk card */
 	{ "scale", "Window size", 4, { "1", "2", "3", "4" }, -1 },

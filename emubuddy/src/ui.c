@@ -1204,7 +1204,8 @@ ui_segment(UiWindow *win, int cx, int cy, int x, int y, int w, int h,
 	int	i, cw = w / n, changed = 0, pos[17], tw[16], need = 0, roomy = 1;
 
 	/* equal widths, unless a label doesn't fit its share: then each
-	 * button gets its label's width and an equal part of the rest */
+	 * button gets its label's width and an equal part of the rest (or
+	 * gives up an equal part of the space around its label) */
 	for(i = 0; i < n && i < 16; i++) {
 		tw[i] = ui_text_width(labels[i]) + 8;
 		need += tw[i];
@@ -1214,7 +1215,7 @@ ui_segment(UiWindow *win, int cx, int cy, int x, int y, int w, int h,
 	}
 	pos[0] = 0;
 	for(i = 0; i < n && i < 16; i++) {
-		pos[i + 1] = (roomy || need > w) ? (i + 1) * cw :
+		pos[i + 1] = roomy ? (i + 1) * cw :
 				pos[i] + tw[i] + (w - need) / n;
 	}
 	for(i = 0; i < n; i++) {

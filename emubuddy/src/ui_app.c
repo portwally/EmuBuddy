@@ -4,6 +4,8 @@
 #include "pathutil.h"
 #include "ui.h"
 #include "cogs.h"
+#include "cogs_link.h"
+#include "cogs_vol.h"
 #include "bookmarks.h"
 #include "recent.h"
 #include "uthernet2.h"
@@ -825,11 +827,15 @@ app_status(char *left, char *center, char *right, int n)
 	if(g_eff_mhz > 0.0) {
 		snprintf(left, n, "%.1f MHz", g_eff_mhz);
 	}
-	if(uthernet2_active()) {
+	if(uthernet2_active() || cogs_link_active()) {
 		unsigned tx, rx;
 		size_t l = strlen(left);
 
-		uthernet2_counters(&tx, &rx);
+		if(cogs_link_active()) {	/* the CoGS card's link layer */
+			cogs_link_counters(&tx, &rx);
+		} else {
+			uthernet2_counters(&tx, &rx);
+		}
 		snprintf(left + l, (size_t)n - l, "   Net out %u in %u", tx, rx);
 	}
 	if(rec_active()) {
@@ -1172,15 +1178,23 @@ static void
 app_status_draw(int x, int y, int w, int h)
 {
 	static const char *names[3] = { "3.5", "5.25", "HD" };
+	static int	cogs_blocks;
+	static dword64	cogs_dfcyc;
 	int	k, d, nd, lx, active;
 	dword64	window = (dword64)300000 << 16;	/* ~0.3 s of IIgs time */
+
+	if(cogs_vol_count() != cogs_blocks) {	/* a network disk was used */
+		cogs_blocks = cogs_vol_count();
+		cogs_dfcyc = g_cur_dfcyc;
+	}
 
 	(void)x;
 	lx = w - STATUS_LIGHTS_W;
 	for(k = 0; k < 3; k++) {
 		int slot = 5 + k;
 
-		active = 0;
+		active = slot == 7 && cogs_dfcyc &&
+					g_cur_dfcyc - cogs_dfcyc < window;
 		nd = (slot == 7) ? MAX_C7_DISKS : 2;
 		for(d = 0; d < nd; d++) {
 			Disk *dsk = iwm_get_dsk_from_slot_drive(slot, d);

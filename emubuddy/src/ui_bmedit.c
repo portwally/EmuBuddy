@@ -13,7 +13,7 @@
 
 typedef struct {
 	const char	*key, *label;
-	int		folder;		/* choose a folder, not a file */
+	int		folder;		/* 1 a folder, not a file; 2 a web address */
 	int		page;		/* 1 Drives, 2 Hard Disks */
 } EdPath;
 
@@ -25,6 +25,7 @@ static const EdPath g_ed_paths[] = {
 	{ "flop2", "5.25\" drive 2", 0, 1 },
 	{ "cdrom", "CD-ROM", 0, 1 },
 	{ "pcflop1", "PC disk", 0, 1 },
+	{ "cogs1", "Network disk", 2, 1 },	/* the CoGS card's drive 1 */
 	{ "share", "Shared folder", 1, 1 },
 	{ "bridge", "Bridge folder", 1, 1 },
 	{ "hard1", "Hard disk 1", 0, 2 },
@@ -499,14 +500,15 @@ picked(const char *path)
 	g_ed_pick = -1;
 }
 
-/* Is the file a path field names missing? Relative paths are taken from
+/* Is the file a path field names missing? A web address never is. Relative paths are taken from
  * the bookmark's own folder, as EmuBuddy does. */
 static int
-path_missing(const char *v)
+path_missing(int i)
 {
+	const char	*v = g_ed_path[i];
 	char	exp[700], full[1400];
 
-	if(!v[0]) {
+	if(!v[0] || g_ed_paths[i].folder == 2) {
 		return 0;
 	}
 	profile_expand_path(v, exp, sizeof(exp));
@@ -559,7 +561,7 @@ ed_draw(UiWindow *win, int cx, int cy)
 	ui_draw_text(cx + RX, cy + 11, "Name", UI_BLACK);
 	ui_textfield(win, cx, cy, SEG_X, 10, SEG_W, g_ed_name, sizeof(g_ed_name));
 	for(i = 0; i < NPATH; i++) {
-		if(path_missing(g_ed_path[i])) {
+		if(path_missing(i)) {
 			miss[g_ed_paths[i].page] = 1;
 		}
 	}
@@ -603,11 +605,12 @@ ed_draw(UiWindow *win, int cx, int cy)
 				continue;
 			}
 			ui_draw_text(cx + RX, cy + y + 1, g_ed_paths[i].label,
-				path_missing(g_ed_path[i]) ? RED : UI_BLACK);
+				path_missing(i) ? RED : UI_BLACK);
 			ui_textfield(win, cx, cy, x, y, SEG_W - 60, g_ed_path[i],
 							sizeof(g_ed_path[i]));
 			x += SEG_W - 56;
-			if(ui_button(win, cx, cy, x, y - 1, 28, 20, "..", 1)) {
+			if(g_ed_paths[i].folder != 2 &&
+				ui_button(win, cx, cy, x, y - 1, 28, 20, "..", 1)) {
 				g_ed_pick = i;
 				snprintf(title, sizeof(title), "Choose %s",
 							g_ed_paths[i].label);

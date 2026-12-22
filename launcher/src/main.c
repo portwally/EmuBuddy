@@ -901,7 +901,9 @@ static PathField g_pf[] = {
 	{ "flop2", "5.25\" drive 2", "", 0 },
 	{ "screen", "Screenshot", "", 0 },	/* shown when the Launcher shows screenshots */
 	{ "pcflop1", "PC disk", "", 0 },	/* TransDrive 1, with sl4 = pctransporter */
+	{ "cogs1", "Network disk", "", 0 },	/* a web address, with sl4 = cogs */
 };
+#define PF_NETDISK	18
 #define NPF	((int)(sizeof(g_pf) / sizeof(g_pf[0])))
 
 static struct {
@@ -1142,6 +1144,13 @@ edit_draw(UiWindow *win, int cx, int cy)
 			}
 		}
 		y += 8 * 24;
+		ui_draw_text(cx + 10, cy + y + 1, T(g_pf[PF_NETDISK].label), UI_BLACK);
+		field(win, cx, cy, 10 + lw, y, xclr - 4 - 10 - lw, g_pf[PF_NETDISK].buf,
+							sizeof(g_pf[PF_NETDISK].buf));
+		if(nbutton(win, cx, cy, xclr, y - 1, 30, 20, "X", g_pf[PF_NETDISK].buf[0] != 0)) {
+			g_pf[PF_NETDISK].buf[0] = 0;
+		}
+		y += 24;
 	}
 	y += 6;
 	ui_hline(cx + 10, cy + y, win->w - 22, UI_LGREY);
@@ -1154,7 +1163,7 @@ edit_draw(UiWindow *win, int cx, int cy)
 			cw = SDL_max(cw, ui_text_width(c->labels[k]) + 16);
 		}
 		ui_draw_text(cx + 10, cy + y + 2, T(names[i]), UI_BLACK);
-		nsegment(win, cx, cy, lc, y, c->n * cw, 20, c->labels, c->n, &c->sel,
+		nsegment(win, cx, cy, lc, y, SDL_min(c->n * cw, win->w - 2 - 10 - lc), 20, c->labels, c->n, &c->sel,
 						(1u << c->n) - 1);
 		y += 24;
 	}
@@ -1227,7 +1236,7 @@ edit_open_full(void)
 {
 	focus_clear();
 	snprintf(g_edit_win.title, sizeof(g_edit_win.title), "%s", g_e.is_new ? T("New Profile") : T("Edit Profile"));
-	g_edit_win.w = 810;		/* slot 3 has six choices */
+	g_edit_win.w = 810;		/* slots 3 and 4 have six choices */
 	g_edit_win.h = 614 + 24;		/* + the speech-chip row */
 	g_edit_win.modal = 1;
 	g_edit_win.closable = 1;
@@ -1278,7 +1287,8 @@ static void
 easy_read(void)
 {
 	g_easy_sound = !strcmp(ch_value("sl4"), "mockingboard") || !strcmp(ch_value("sl4"), "phasor");
-	g_easy_net = !strcmp(ch_value("sl3"), "uthernet2") || !strcmp(ch_value("sl4"), "uthernet2");
+	g_easy_net = !strcmp(ch_value("sl3"), "uthernet2") || !strcmp(ch_value("sl4"), "uthernet2") ||
+			!strcmp(ch_value("sl4"), "cogs");
 	g_easy_print = !strcmp(ch_value("sl1"), "imagewriter") || !strcmp(ch_value("sl1"), "postscript");
 	g_easy_fast = g_ch[ch_index("mhz")].sel >= 3;
 }
@@ -1301,7 +1311,7 @@ easy_net_set(void)
 		}
 	} else {
 		ch_set("sl3", "none");
-		if(!strcmp(ch_value("sl4"), "uthernet2")) {
+		if(!strcmp(ch_value("sl4"), "uthernet2") || !strcmp(ch_value("sl4"), "cogs")) {
 			ch_set("sl4", "none");
 		}
 	}
@@ -2166,7 +2176,7 @@ lib_draw(UiWindow *win, int cx, int cy)
 		{ "hard2", "Hard disk 2" }, { "hard3", "Hard disk 3" }, { "hard4", "Hard disk 4" },
 		{ "hard5", "Hard disk 5" }, { "hard6", "Hard disk 6" }, { "hard7", "Hard disk 7" },
 		{ "cdrom", "CD-ROM" }, { "flop3", "3.5\" drive 1" }, { "flop4", "3.5\" drive 2" },
-		{ "flop1", "5.25\" drive 1" }, { "flop2", "5.25\" drive 2" }, { "pcflop1", "PC disk" }, { "share", "Shared folder" }, { "scale", "Window size" },
+		{ "flop1", "5.25\" drive 1" }, { "flop2", "5.25\" drive 2" }, { "pcflop1", "PC disk" }, { "cogs1", "Network disk" }, { "share", "Shared folder" }, { "scale", "Window size" },
 		{ NULL, NULL } };
 	int	i, y = 10, r;
 

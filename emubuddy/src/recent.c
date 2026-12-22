@@ -515,7 +515,7 @@ detail_for(const Profile *p, char *out, int n)
 		cards[nc++] = !strcmp(v, "mockingboard") ? "Mockingboard" :
 			!strcmp(v, "phasor") ? "Phasor" : !strcmp(v, "uthernet2") ?
 			"Uthernet II" : !strcmp(v, "pctransporter") ?
-			"PC Transporter" : v;
+			"PC Transporter" : !strcmp(v, "cogs") ? "CoGS" : v;
 	}
 	if(!strcmp(profile_get(p, "sl7"), "hsscsi")) {
 		cards[nc++] = "HS SCSI";

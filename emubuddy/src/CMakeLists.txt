@@ -557,6 +557,10 @@ endif()
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../README.md"
               "${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSE"
         DESTINATION .)
+# The Windows build contains libcurl; its license wants its text along.
+if(curl_SOURCE_DIR AND EXISTS "${curl_SOURCE_DIR}/COPYING")
+    install(FILES "${curl_SOURCE_DIR}/COPYING" DESTINATION . RENAME LICENSE-curl.txt)
+endif()
 
 set(CPACK_PACKAGE_NAME "EmuBuddy")
 set(CPACK_PACKAGE_VENDOR "EmuBuddy")

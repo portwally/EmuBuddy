@@ -5,7 +5,7 @@ does the network work itself: Wi-Fi, TCP, TLS, HTTPS, JSON. The IIgs talks to it
 a disk drive whose disk images come from a web server, and it plays music and radio streams.
 
 Written 2026-12-22 from the CoGS Technical Reference (firmware 1.53, revision 50, https://a2cogs.com/docs/techref.md).
-Phases 0 to 4 are done (sections 8 to 12). Chapter numbers below are those of the Technical Reference.
+All phases are done (sections 8 to 13). Chapter numbers below are those of the Technical Reference.
 
 ## 1. What is published, and what is not
 
@@ -135,8 +135,7 @@ registers (407 checks). `EMUBUDDY_COGS_LOG=1` prints every frame.
 - PREFS and CARDCFG are kept in EmuBuddy's config file (`g_cogs_prefs`, `g_cogs_cardcfg`).
 - Memory, temperature and voltage in STATUS are fixed numbers; the serial number in CARD_INFO is 0.
 - `$C400` reads `$FF`: no slot ROM until phase 3, so that the IIgs doesn't take the card for a disk.
-- The Slots window and the Launcher don't offer the card yet (phase 5). Both leave it in place; choosing another card
-  for slot 4 takes it out. Bookmarks keep it.
+- The Slots window and the Launcher offer the card since phase 5. Bookmarks keep it.
 
 **In the IIgs** (headless, on copies)
 
@@ -273,5 +272,24 @@ Uthernet II's (`net_slirp.c`). Bridge and NAT mode, polled or as events. The web
 **Also fixed:** the very first UDP packet after the network had started was lost (libslirp did not know the time yet).
 That concerned the Uthernet II, too.
 
-**Not tried:** NAT mode from Marinetti, the IP65 driver, a program that plays sound through a stream, a page
-through the web gateway, Windows (it compiles) and Linux.
+**Not tried:** NAT mode from Marinetti, the IP65 driver, a program that plays sound through a stream. A page
+through the web gateway was tried in phase 5; the CI has run the tests on Windows and Linux since.
+
+## 13. Results of phase 5 (2026-12-22)
+
+- **Slots window:** CoGS is the sixth choice for slot 4. Apply plugs it in or takes it out at once, without a restart.
+  The line about the web gateway shows for this card, too.
+- **Launcher:** `cogs` for slot 4, and a field "Network disk" (`cogs1`) under More settings. The other seven drives work
+  as `cogs2` to `cogs8` in the profile file. A game with the card counts as one with Internet.
+- **Status bar:** Net out / in counts the packets of Marinetti's link layer; the HD light shows when a network disk is
+  used. What the card does by itself (web, sockets) is not counted.
+- **Bookmark Editor:** `cogs` for slot 4 and a field "Network disk" on the Drives page; the other seven addresses are kept.
+- **Start window:** a setup with the card says "CoGS".
+- **Manual** (chapter 4, new pictures), README and CLI.md.
+- **Also fixed:** the Launcher's edit window cut off the last choice of slot 3 in German; a row of buttons whose
+  names need more room than there is no longer draws them over each other.
+
+Checked headless: the card in and out by mouse, the counter with Marinetti, the light during a start from a network
+disk, the editors in EmuBuddy and in the Launcher (also in German), and an https page in Peel through the web gateway.
+
+**Not tried:** a real card next to it, a real CoGS share. `disks.a2cogs.com` answers EmuBuddy with 403.

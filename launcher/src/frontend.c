@@ -593,7 +593,8 @@ facts(const Profile *p, char *out, int n)
 		snprintf(t, sizeof(t), "%s MHz", profile_get(p, "mhz"));
 		fact(out, n, t);
 	}
-	if(!strcmp(profile_get(p, "sl3"), "uthernet2") || !strcmp(profile_get(p, "sl4"), "uthernet2")) {
+	if(!strcmp(profile_get(p, "sl3"), "uthernet2") || !strcmp(profile_get(p, "sl4"), "uthernet2") ||
+			!strcmp(profile_get(p, "sl4"), "cogs")) {
 		fact(out, n, T("Internet"));
 	}
 	if(!strcmp(profile_get(p, "sl4"), "mockingboard") || !strcmp(profile_get(p, "sl4"), "phasor")) {
@@ -618,6 +619,7 @@ facts(const Profile *p, char *out, int n)
 		flop += profile_get(p, k)[0] != 0;
 	}
 	flop += profile_get(p, "pcflop1")[0] != 0;
+	flop += profile_get(p, "cogs1")[0] != 0;
 	if(hard + flop) {
 		snprintf(t, sizeof(t), hard + flop == 1 ? T("%d disk") : T("%d disks"), hard + flop);
 		fact(out, n, t);

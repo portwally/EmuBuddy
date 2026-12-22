@@ -314,7 +314,7 @@
       <tr><td>Slot 2, the modem port</td><td>Idle, or a modem that dials Internet addresses in place of phone numbers, for terminal programs</td></tr>
       <tr><td>Either port</td><td>AppleTalk, when the IIgs itself is set to use the port for it. You do not choose that here (Chapter 5).</td></tr>
       <tr><td>Slot 3</td><td>Empty, a Video Overlay Card, the Second Sight VGA card, an Uthernet II network card or a video digitizer: the ComputerEyes/2 or the Color ComputerEyes GS (see below)</td></tr>
-      <tr><td>Slot 4</td><td>Empty, a Mockingboard or Phasor sound card (see below), an Uthernet II network card (Chapter 5) or the PC Transporter (see below)</td></tr>
+      <tr><td>Slot 4</td><td>Empty, a Mockingboard or Phasor sound card (see below), an Uthernet II network card (Chapter 5), the PC Transporter or the CoGS network card (see below)</td></tr>
       <tr><td>Slots 5 and 6</td><td>The built-in 3.5-inch and 5.25-inch drives</td></tr>
       <tr><td>Slot 7</td><td>Empty, the Hard Disk Card with its seven hard disks, or the High-Speed SCSI Card (see below)</td></tr>
     </table>
@@ -422,6 +422,23 @@ HGR: POKE 49234,0: CALL 30726</pre>
     <p>To make TransDrive 2 drive A:, choose Configure Drivers, then Assign/Configure Devices, then Disk Drives. Choose the line of A:, then PC Transporter TransDrive &ndash; 3.5&quot;, and type <kbd>2</kbd> as the drive number. Press <kbd>Esc</kbd> until you are back in Configure Drivers, and choose Save Configuration: the card&rsquo;s software writes it to the system disk. Exit From Control Panel then starts the PC. Choose your usual speed again in the Speed menu; the PC runs at its own speed either way.</p>
     <div class="note"><span class="nt">By the way</span>The PC Transporter in EmuBuddy is new. It follows the card in the MAME emulator, by R. Belmont, from Peter Ferrie&rsquo;s study of the card; the V30 is MAME&rsquo;s NEC processor. The card&rsquo;s manual also names <kbd>Shift</kbd> with <kbd>Caps Lock</kbd> pressed twice to open the Control Panel while the PC runs; that has not been tried in EmuBuddy. It was tested with FreeDOS: it starts from the hard disk file and from a 360K floppy, takes typed and pasted letters, digits and punctuation, and lists and copies files on 360K and 720K disks, with the same results as MAME. Since version 1.4.1 the card&rsquo;s timer works, which MAME&rsquo;s card lacks: the PC&rsquo;s clock runs, and the CGA games <i>Flight Simulator 3</i> and <i>Planet X3</i> run. <i>SimCity Classic</i> stops at once with a stack overflow, also in MAME. MS-DOS and Windows 3.0 have not been tried yet. As in MAME: FreeDOS&rsquo;s FORMAT does not finish a floppy; with two floppy drives set up, DOS still finds only one, and treats B: as a second name for A:; and after a PC disk is swapped, DOS may go on showing the old disk&rsquo;s files. The PC&rsquo;s date shows 1980 with the card&rsquo;s clock program, also in MAME. Whether the PC&rsquo;s speaker sounds has not been checked; MAME&rsquo;s card has no PC sound either.</div>
 
+    <h2>The CoGS card</h2>
+    <p>CoGS, by Rob Perissi, is a network card of today for the Apple II, with a small computer of its own on it. The card does the network&rsquo;s work itself, secure web sites included, so a program for it only asks for a page and gets it. It also has eight disk drives whose disks lie on web servers. The card, its programs and its documentation are at <code>a2cogs.com</code>. EmuBuddy has the card for slot 4, connected through your computer&rsquo;s own network; there is no Wi-Fi to set up.</p>
+    <ol>
+      <li>Choose CoGS for slot 4 in the Slots window and click Apply. No ROM file is needed. The Uthernet II leaves slot 4; if you want both cards, choose the Uthernet II for slot 3.</li>
+      <li>Set slot 4 to Your Card in the Control Panel of the IIgs (see below), and restart the IIgs.</li>
+    </ol>
+    <p><b>Network disks.</b> Choose Network Disks (CoGS) from the Disks menu. Type the web address of a disk image into the line of a drive, and press <kbd>Return</kbd> or click Mount. The image must be in ProDOS order (<code>.po</code>, <code>.hdv</code> or <code>.2mg</code>), and the server must be able to send parts of a file. The disk shows up on the IIgs like any other; Eject takes it out. The HD light in the status bar shows when a network disk is used.</p>
+    <figure>
+      <div class="shot"><img src="img/cogs-disks.png" alt=""></div>
+      <figcaption>Two network disks, from a server on the same computer</figcaption>
+    </figure>
+    <p>Disks on an ordinary web server can only be read. A CoGS share, the card&rsquo;s own kind of server, can allow writing too. To start the IIgs from network disk 1, set the startup slot to 4 in the Control Panel of the IIgs. A bookmark keeps the card and its network disks.</p>
+    <p><b>Marinetti.</b> The card can also be the network card of Marinetti (Chapter 5). Choose the CoGS link layer in Marinetti&rsquo;s TCP/IP control panel; it is on the disk <i>cogsutil.2mg</i> at <code>a2cogs.com</code>. The addresses are the same as with the Uthernet II, the web gateway works the same way, and the status bar counts the packets.</p>
+    <p><b>Not in EmuBuddy</b> are the things that exist only inside the real card: its own menu, its CoGS Config desk accessory and its music player. MP3 music and radio do not play.</p>
+    <div class="important"><span class="nt">Important</span>If you write programs for the card, try them on a real one as well. EmuBuddy is more patient than the card about the timing of the bus, so a program that works here can fail there.</div>
+    <div class="note"><span class="nt">By the way</span>The CoGS card in EmuBuddy is new and EmuBuddy&rsquo;s own, written from the card&rsquo;s published Technical Reference, with the kind permission of Rob Perissi. It was tested with a ROM 03, examples from the card&rsquo;s programming kit, and System 6.1 with Marinetti, but not next to a real card or with a real CoGS share.</div>
+
     <h2>FujiNet</h2>
     <p>FujiNet is a network and storage device for old computers. On an Apple II it is a row of devices on the disk port: eight disk drives, a network device, a clock, a printer and more. Programs made for FujiNet reach the Internet through it, and its drives hold disk images from this computer or from servers on the Internet.</p>
     <p>EmuBuddy does not contain a FujiNet. It works with <b>FujiNet-PC</b>, the FujiNet as a program for macOS, Windows and Linux, made by the FujiNet project. You find it among the downloads of the FujiNet firmware on GitHub, as <code>fujinet-pc-APPLE</code>.</p>
@@ -467,6 +484,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <li>In Marinetti&rsquo;s TCP/IP control panel, choose the Uthernet II link layer and the slot of the card, slot 4 unless you moved it.</li>
       <li>Let it get its address by itself, with DHCP, and connect.</li>
     </ol>
+    <p>With the CoGS card in slot 4 instead (Chapter 4), use Marinetti&rsquo;s CoGS link layer. Everything else in this chapter stays the same, except the part about the Uthernet II&rsquo;s own sockets.</p>
     <p>The status bar counts the packets: <i>Net out</i> for those the IIgs sent, <i>in</i> for those it received. When the numbers move, the network works.</p>
     <p>If a program wants the numbers typed in, these are they:</p>
     <table class="keys">
@@ -721,7 +739,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
     <p>On the right are its name and three pages:</p>
     <table class="keys">
       <tr><td>Machine</td><td>The memory, the speed, the card in each slot, the speech chips, the size of the window, full screen, the CRT effect and the status bar</td></tr>
-      <tr><td>Drives</td><td>The ROM file, the disks in the 3.5-inch and 5.25-inch drives, the CD-ROM, the PC disk of the PC Transporter, the shared folder and the bridge folder</td></tr>
+      <tr><td>Drives</td><td>The ROM file, the disks in the 3.5-inch and 5.25-inch drives, the CD-ROM, the PC disk of the PC Transporter, the network disk of the CoGS card&rsquo;s drive 1, the shared folder and the bridge folder</td></tr>
       <tr><td>Hard Disks</td><td>The disks in the seven hard disk drives of slot 7</td></tr>
     </table>
     <p>A setting where nothing is chosen takes the setting of My Setup. A disk file that is missing is shown in red, and the name of its page gets a <b>(!)</b>.</p>
@@ -808,7 +826,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <tr><td>Floppy disk</td><td>A floppy disk image, if the game comes on one</td></tr>
       <tr><td>The boxes</td><td>Sound card, Internet and Printer plug in the Mockingboard, the Uthernet II and a printer. Fast runs the game at 16 MHz. Full screen and Curved screen set the display. Untick Status bar for a game without the bar of speed and drive lights under the picture, for example in full screen.</td></tr>
     </table>
-    <p>Click Save. For everything else, click More settings: the ROM file, the memory, any speed, the card in each slot, all eleven drives, the shared folder, the bridge folder and the size of the window. With the PC Transporter in slot 4, PC disk there is the PC floppy for its TransDrive 1.</p>
+    <p>Click Save. For everything else, click More settings: the ROM file, the memory, any speed, the card in each slot, all eleven drives, a network disk for the CoGS card, the shared folder, the bridge folder and the size of the window. With the PC Transporter in slot 4, PC disk there is the PC floppy for its TransDrive 1.</p>
     <p>Duplicate in the menu makes a copy of the selected game, which is the quickest way to a second set-up that differs in one thing. Delete removes a game from the shelf; its disks stay where they are.</p>
 
     <h2>Pictures</h2>
@@ -876,7 +894,8 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <tr><td><code>-sl2</code> <i>card</i></td><td><code>modem</code>, <code>imagewriter</code>, <code>postscript</code>, <code>fujinet</code> (the FujiNet as a card of its own) or <code>none</code></td></tr>
       <tr><td><code>-sl3</code> <i>card</i></td><td><code>uthernet2</code>, <code>voc</code> (the Video Overlay Card), <code>secondsight</code> (the Second Sight VGA card), <code>ceyes2</code> (ComputerEyes/2), <code>ceyesgs</code> (Color ComputerEyes GS) or <code>none</code></td></tr>
       <tr><td><code>-ceyes2pic</code> <i>file</i></td><td>A PNG or BMP picture that the ComputerEyes cards scan instead of the camera</td></tr>
-      <tr><td><code>-sl4</code> <i>card</i></td><td><code>mockingboard</code>, <code>phasor</code>, <code>uthernet2</code>, <code>pctransporter</code> or <code>none</code></td></tr>
+      <tr><td><code>-sl4</code> <i>card</i></td><td><code>mockingboard</code>, <code>phasor</code>, <code>uthernet2</code>, <code>pctransporter</code>, <code>cogs</code> (the CoGS network card) or <code>none</code></td></tr>
+      <tr><td><code>-cogs1</code> to <code>-cogs8</code> <i>address</i></td><td>Disk images on web servers in the drives of the CoGS card; <code>none</code> empties a drive</td></tr>
       <tr><td><code>-mbspeech</code> <i>n</i></td><td>Speech chips on the Mockingboard or Phasor: <code>0</code>, <code>1</code> (if not given) or <code>2</code></td></tr>
       <tr><td><code>-sl7</code> <i>card</i></td><td><code>hd</code> (the Hard Disk Card; <code>scsi</code> means the same), <code>hsscsi</code> (the High-Speed SCSI Card) or <code>none</code></td></tr>
       <tr><td><code>-cdrom</code> <i>image</i></td><td>A CD image in the CD-ROM drive of the High-Speed SCSI Card</td></tr>
@@ -961,6 +980,7 @@ HGR: POKE 49234,0: CALL 30726</pre>
       <tr><td>ComputerEyes says &ldquo;Cannot Find Card at Slot #&rdquo;</td><td>Choose CE GS for slot 3 in the Slots window and click Apply, then set the slot to 3 under Adjust, Configuration in the program.</td></tr>
       <tr><td>ComputerEyes/2 scans a grey ramp, or the Color ComputerEyes GS colour bars</td><td>The card had no picture: the camera is not allowed, or there is none. Allow EmuBuddy under Privacy &amp; Security, Camera, in the System Settings of a Mac, or choose a picture with Picture in the Slots window.</td></tr>
       <tr><td>The network does not connect</td><td>Check that the Uthernet II is plugged in, in the Slots window, and that Marinetti uses the Uthernet II link layer with the same slot. If it still does not connect, set that slot to Your Card (Chapter 4).</td></tr>
+      <tr><td>A network disk does not show up</td><td>Look at the words next to its address in the Network Disks window (Chapter 4). A server that cannot send parts of a file will not do. Slot 4 must be set to Your Card.</td></tr>
       <tr><td>The browser cannot open a site</td><td>Set the web gateway as its proxy (Chapter 5). The Web gateway line of the Slots window tells you whether the gateway is running; it needs Python 3.</td></tr>
       <tr><td>A web page comes out empty</td><td>The page is put together by scripts, which the gateway removes. Try the site&rsquo;s plain or mobile version, if it has one.</td></tr>
       <tr><td>AppleTalk finds nothing</td><td>Check the last line of the Slots window. If it still says <i>starts when the IIgs uses it</i>, set Slot 1 or Slot 2 to AppleTalk in the Control Panel of the IIgs, and make sure its startup disk has the AppleTalk software. On a Mac, allow EmuBuddy under Privacy &amp; Security, Local Network. To reach servers on Ethernet you need an AppleTalk router (Chapter 5).</td></tr>

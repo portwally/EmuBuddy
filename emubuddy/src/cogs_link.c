@@ -40,6 +40,7 @@ static int	g_arp_due;		/* NAT: somebody asked for our address */
 static byte	g_q[QUEUE_SIZE];
 static word32	g_q_rd, g_q_wr;		/* only go up */
 static int	g_frames;
+static unsigned	g_tx_count, g_rx_count;	/* for the status bar */
 
 static void
 q_byte(int val)
@@ -247,6 +248,7 @@ cogs_link_send(const byte *p, int n)
 	if(!(g_mode & LINK_NAT)) {
 		if(n >= 14) {
 			net_send(p, n);
+			g_tx_count++;
 		}
 		return;
 	}
@@ -262,6 +264,7 @@ cogs_link_send(const byte *p, int n)
 	replace_ip(f + 14, len, 12, g_nat_host, g_nat_ip);
 	replace_ip(f + 14, len, 16, g_nat_gate, g_cogs_gate);
 	net_send(f, 14 + len);
+	g_tx_count++;
 }
 
 static void
@@ -288,7 +291,15 @@ cogs_link_take(byte *out, int polled)
 		out[i] = g_q[g_q_rd++ % QUEUE_SIZE];
 	}
 	g_frames--;
+	g_rx_count++;
 	return n;
+}
+
+void
+cogs_link_counters(unsigned *tx, unsigned *rx)
+{
+	*tx = g_tx_count;
+	*rx = g_rx_count;
 }
 
 int

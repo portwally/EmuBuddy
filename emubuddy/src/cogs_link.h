@@ -22,6 +22,8 @@ void	cogs_link_send(const unsigned char *p, int n);
  * length, 0 = none. polled says which way the caller delivers it. */
 int	cogs_link_take(unsigned char *out, int polled);
 int	cogs_link_queued(void);			/* for the LINKQ register */
+/* Frames sent and received since the start, for the status bar */
+void	cogs_link_counters(unsigned *tx, unsigned *rx);
 /* The last six bytes of NETINFO: open, mode, the Apple's address */
 void	cogs_link_info(unsigned char *out);
 

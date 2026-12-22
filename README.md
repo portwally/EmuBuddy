@@ -159,7 +159,7 @@ The same convention is used everywhere, so a file can travel in both directions 
 | 1 Printer port | Idle, Modem, ImageWriter (a printer), PostScript (a PostScript printer) |
 | 2 Modem port | Idle, Modem (a virtual modem for telnet and BBS programs) |
 | 3 | Empty, Video Overlay Card, Second Sight VGA card, Uthernet II, ComputerEyes/2, Color ComputerEyes GS |
-| 4 | Empty, Mockingboard, Phasor, Uthernet II, PC Transporter |
+| 4 | Empty, Mockingboard, Phasor, Uthernet II, PC Transporter, CoGS |
 | 5, 6 | The built-in disk drives (see Drives) |
 | 7 | Empty, Hard Disk Card (seven hard disks), High-Speed SCSI Card |
 
@@ -213,6 +213,14 @@ TransDrive 2) go in the two PC rows of the Drives window. Slot 4 is also the IIg
 and says so once at the start: press a key. The card's own Control Panel, where its drives are set up, opens when you
 hold the space bar right after choosing Run PC Transporter, with the IIgs at 2.8 MHz. New and experimental; the manual
 says what works.
+
+**CoGS** (slot 4) is Rob Perissi's network card of today ([a2cogs.com](https://a2cogs.com)): the card does the network's
+work itself, HTTPS included, and has eight disk drives for disk images on web servers. In EmuBuddy it uses your
+computer's own network. **Disks > Network Disks (CoGS)...** takes the web addresses (`.po`, `.hdv` or `.2mg`; the server
+must be able to send parts of a file), and the IIgs can start from drive 1. It is also a network card for Marinetti, with
+the CoGS link layer from a2cogs.com. No card ROM is needed; slot 4 must be "Your Card" in the IIgs Control Panel. Not
+included are what exists only inside the real card (its menu, its CoGS Config desk accessory) and MP3 music. New and
+experimental. If you write programs for the card, try them on a real one too: EmuBuddy does not check the bus timing.
 
 **FujiNet.** With [FujiNet-PC](https://github.com/FujiNetWIFI/fujinet-firmware) running on your computer
 (`./run-fujinet -u http://127.0.0.1:8000`), click **FujiNet On** in the Slots window: the FujiNet's eight disk drives, its
@@ -451,12 +459,15 @@ This produces `build/EmuBuddy.app` (macOS), `build/EmuBuddy` (Linux) or `build/E
 
 **macOS** (Homebrew and the Xcode command line tools): `brew install cmake ninja sdl3 libslirp`
 
-**Linux** (Debian or Ubuntu): `sudo apt install cmake ninja-build build-essential git libslirp-dev` and the X11,
+**Linux** (Debian or Ubuntu): `sudo apt install cmake ninja-build build-essential git libslirp-dev libcurl4-openssl-dev` and the X11,
 Wayland, audio and graphics development packages that SDL3 needs; the list is in
 [.github/workflows/build.yml](.github/workflows/build.yml).
 
 **Windows** ([MSYS2](https://www.msys2.org/), UCRT64 shell):
 `pacman -S git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libslirp`
+
+`libcurl` does the network's work for the CoGS card: macOS has it, Linux loads the system's when it is there
+(`libcurl4-openssl-dev` to build), and the Windows build fetches and builds its own small copy.
 
 `libslirp` is what gives the Uthernet II card its network. Without it EmuBuddy still builds, but the card has no
 connection. Optional helper programs, which EmuBuddy only looks for when you use the feature: **Ghostscript**
@@ -503,8 +514,11 @@ License, version 3** (see [LICENSE](LICENSE)).
   changed to follow Digital Vision's own capture code.
 - The **Color ComputerEyes GS** is EmuBuddy's own, written from markadev's description of the card and of the
   ComputerEyes program (https://github.com/markadev/AppleII-RevEng); no code was copied.
+- The **CoGS** card is EmuBuddy's own, written from Rob Perissi's published Technical Reference (https://a2cogs.com),
+  with his permission; no code of the card's was used.
 - The **Shaston** font used for the menus and windows is the IIgs system font.
-- **SDL3** for windows, input and sound, and **libslirp** for the virtual network.
+- **SDL3** for windows, input and sound, **libslirp** for the virtual network, and **libcurl** (Daniel Stenberg and
+  contributors, curl license; the Windows version contains it) for the CoGS card.
 - **Ghostscript** and **FFmpeg** are separate programs that EmuBuddy calls when you print PostScript or record
   video; they are not part of EmuBuddy and come under their own licenses.
 

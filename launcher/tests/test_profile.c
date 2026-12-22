@@ -64,6 +64,14 @@ main(void)
 		profile_cmdline(argv, n, line3, sizeof(line3));
 		CHECK(strstr(line3, "-sl4 pctransporter"));
 		CHECK(strstr(line3, "-pcflop1 \"/disks/DOS boot.img\""));
+		profile_set(&cd, "sl4", "cogs");	/* the CoGS card with a network disk */
+		profile_set(&cd, "cogs1", "https://example.com/~me/disk.po");
+		n = profile_build_args(&cd, "EmuBuddy", "/data/Games", buf, sizeof(buf),
+					argv, PROFILE_MAX_ARGS, err, sizeof(err));
+		CHECK(n > 0);
+		profile_cmdline(argv, n, line3, sizeof(line3));
+		CHECK(strstr(line3, "-sl4 cogs"));
+		CHECK(strstr(line3, "-cogs1 https://example.com/~me/disk.po"));
 		n = profile_build_args(&p, "EmuBuddy", "/data/Games", buf, sizeof(buf),
 					argv, PROFILE_MAX_ARGS, err, sizeof(err));
 	}

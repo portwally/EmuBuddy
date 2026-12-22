@@ -1920,7 +1920,7 @@ sdl_dev_mouse(Window_info *win, int frames)
 
 /* EMUBUDDY_KEYS="frame:combo;..." presses a key, e.g. "cmd+o", "return",
  * "down", "shift+3", "ctrl+cmd+escape" (SDL key names; "cmd" is the Open-Apple
- * key, "opt" Option; "semi" is the ; key, because a ; ends an entry). The key
+ * key, "opt" Option; "semi" is the ; key, because a ; ends an entry, and "slash" the / key). The key
  * goes down at frame and up 3 frames later, or n frames later with "/n"
  * ("shift+semi/30"). "ui+left" goes to EmuBuddy's own window instead. */
 static void
@@ -1963,6 +1963,7 @@ sdl_dev_keys(Window_info *win, int frames)
 				name = plus + 1;
 			}
 			key = !strcmp(name, "semi") ? SDL_SCANCODE_SEMICOLON :
+				!strcmp(name, "slash") ? SDL_SCANCODE_SLASH :
 						SDL_GetScancodeFromName(name);
 			/* Shift and Control reach the IIgs through SDL's modifier
 			 * state (sdl_update_modifiers), so set it while the key is down */

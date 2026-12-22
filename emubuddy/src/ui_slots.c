@@ -53,7 +53,7 @@ static const SlotDef g_slots[7] = {
 	{ "Printer Port", { "Idle", "Modem", "ImageWriter", "PostScript" }, 4, 15, NULL },
 	{ "Modem Port", { "Idle", "Modem", "FujiNet", NULL }, 3, 7, NULL },
 	{ "Video / Net", { "Empty", "Overlay", "Second Sight", "Uthernet II", "CE/2", "CE GS" }, 6, 63, NULL },
-	{ "Sound / Net", { "Empty", "Mockingboard", "Phasor", "Uthernet II", "PC Transporter" }, 5, 31, NULL },
+	{ "Sound / Net", { "Empty", "Mockingboard", "Phasor", "Uthernet II", "PC Transporter", "CoGS" }, 6, 63, NULL },
 	{ "3.5\" Drives", { NULL, NULL, NULL, NULL }, 0, 0, "Built in (see Drives)" },
 	{ "5.25\" Drives", { NULL, NULL, NULL, NULL }, 0, 0, "Built in (see Drives)" },
 	{ "Storage", { "Empty", "Hard Disk Card", "HS SCSI Card", NULL }, 3, 7, NULL },
@@ -80,9 +80,9 @@ slot_current(int i)
 			g_uthernet2_slot == 3 ? 3 : g_secondsight ? 2 :
 						(g_voc_enable ? 1 : 0);
 	case 3:	/* 1 Mockingboard, 2 Phasor (g_slot4_mockingboard), 3 Uthernet II,
-		 * 4 PC Transporter */
-		if(g_cogs_slot == 4) {	/* the CoGS card: only by -sl4 so far */
-			return -1;
+		 * 4 PC Transporter, 5 CoGS */
+		if(g_cogs_slot == 4) {
+			return 5;
 		}
 		if(g_pctransporter_slot == 4) {
 			return 4;
@@ -167,10 +167,8 @@ apply(void)
 	g_uthernet2_slot = (g_pend[2] == 3) ? 3 : (g_pend[3] == 3) ? 4 : 0;
 	g_pctransporter_slot = (g_pend[3] == 4) ? 4 : 0;
 	pctransporter_attach(g_pctransporter_slot);	/* in or out at once */
-	if(g_pend[3] >= 0) {	/* another choice for slot 4: the CoGS card goes */
-		g_cogs_slot = 0;
-		cogs_attach(0);
-	}
+	g_cogs_slot = (g_pend[3] == 5) ? 4 : 0;
+	cogs_attach(g_cogs_slot);	/* in or out at once, too */
 	g_slot7_scsi = g_pend[6];	/* 0 empty, 1 hard disk card, 2 HS SCSI */
 	g_config_kegs_update_needed = 1;
 	if(restart) {
@@ -268,7 +266,7 @@ slots_draw(UiWindow *win, int cx, int cy)
 		"Cards also need \"Your Card\" for that slot in the", UI_GREY);
 	ui_draw_text(cx + 10, cy + by + 17,
 		"IIgs Control Panel. Slot 7 changes restart the machine.", UI_GREY);
-	if(g_uthernet2_slot) {		/* where an IIgs browser finds the web gateway */
+	if(g_uthernet2_slot || g_cogs_slot) {	/* where an IIgs browser finds the web gateway */
 		ui_draw_text(cx + 10, cy + by + 34, webgate_status(), UI_GREY);
 	}
 	/* AppleTalk: the IIgs chooses the port itself (its Control Panel) */
