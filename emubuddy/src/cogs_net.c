@@ -182,14 +182,15 @@ typedef struct Tls {			/* for TLS_INFO */
 
 typedef struct Job {
 	/* set before the thread starts, then only read */
-	int	op;			/* $0B, $0C, $10, $20; $51 and $57 for
-					 * reading and writing part of a file */
+	int	op;			/* $0B, $0C, $10, $20, $70 a stream; $51
+					 * and $57 for part of a file */
 	int	sock, flags, port;
 	char	host[256], path[256], method[256];
 	char	url[COGS_URL_MAX];
 	long long offset;		/* $51, $57 */
 	int	want, probe;
 	int	silence_ms;
+	size_t	hold;			/* $10, $70: received and not yet read */
 	char	*hdrs;			/* the program's own header lines */
 	byte	*body;
 	int	body_len;
@@ -212,6 +213,10 @@ typedef struct Job {
 	Tls	tls;
 	Queue	head;			/* response headers */
 	int	body_begun, overrun;
+	int	refused;		/* $70: why the answer is no good */
+	char	type[40];		/* $70: Content-Type */
+	byte	*mix;			/* $70: the left half of a block */
+	int	mix_n;
 	long long last_ms;		/* when bytes last moved */
 	curl_off_t moved;
 	/* WebSocket: 0 = the answer to the upgrade is awaited, 1 = frames */
@@ -238,6 +243,15 @@ static struct {
 	CURL	*parked;
 } g_range[COGS_UNITS];
 static Job	*g_tool;		/* the lookup under way */
+static struct {				/* the network stream */
+	Job	*job;
+	int	reply;			/* $F0 or $F4 is still owed */
+	int	wire, n;
+	byte	url[256];
+	word32	total;			/* bytes the Apple has got */
+} g_stream;
+static int	g_doc_sock = -1;	/* whose document handle 2 reads, or -1 */
+static int	g_doc_pos;
 static int	g_jobs;			/* jobs the emulator still holds */
 static int	g_next;			/* whose turn it is for an event */
 static int	g_threads;		/* under the lock */
@@ -251,6 +265,7 @@ job_free(Job *j)
 	}
 	free(j->hdrs);
 	free(j->body);
+	free(j->mix);
 	free(j->in.buf);
 	free(j->out.buf);
 	free(j->head.buf);
@@ -821,6 +836,190 @@ run_range(Job *j)
 	UNLOCK();
 }
 
+/* ---- byte streams ---- */
+
+/* Into the ring. While it is full the server is made to wait. 0 = stop */
+static int
+ring_put(Job *j, const byte *p, size_t n)
+{
+	size_t	k;
+	int	ok = 1;
+
+	LOCK();
+	while(n && ok && !j->cancel) {
+		k = j->hold - q_count(&j->out);
+		if(k == 0) {
+			WAIT();
+			continue;
+		}
+		k = (k < n) ? k : n;
+		ok = q_put(&j->out, p, k);
+		p += k;
+		n -= k;
+	}
+	ok = ok && !j->cancel;
+	UNLOCK();
+	return ok;
+}
+
+#define PLANE	8192		/* planar stereo: 8 KB left, then 8 KB right */
+
+static int
+mix_down(Job *j, const byte *p, size_t n)
+{
+	byte	buf[2048];
+	size_t	i, k = 0;
+
+	for(i = 0; i < n; i++) {
+		if(j->mix_n < PLANE) {
+			j->mix[j->mix_n] = p[i];
+		} else {
+			buf[k++] = (byte)((j->mix[j->mix_n - PLANE] + p[i]) / 2);
+			if(k == sizeof(buf)) {
+				if(!ring_put(j, buf, k)) {
+					return 0;
+				}
+				k = 0;
+			}
+		}
+		j->mix_n = (j->mix_n + 1) % (2 * PLANE);
+	}
+	return ring_put(j, buf, k);
+}
+
+/* Is this answer one that can be passed on? 0 or an error code */
+static int
+stream_refuse(Job *j)
+{
+	/* The real card decodes MP3; this one cannot yet, nor the others. */
+	static const char *sound[] = {
+		"audio/mpeg", "audio/mp3", "audio/x-mpeg", "audio/aac",
+		"audio/x-aac", "audio/mp4", "audio/x-m4a", "audio/ogg",
+		"application/ogg", "audio/vorbis", "audio/opus", "audio/flac",
+		"audio/x-flac", 0
+	};
+	int	i;
+
+	if(j->status < 200 || j->status > 299) {
+		return E_CONN_REFUSED;
+	}
+	if(j->offset && (j->status != 206 || j->start != j->offset)) {
+		return E_UNSUPPORTED;		/* it knows no ranges */
+	}
+	for(i = 0; sound[i]; i++) {		/* also audio/aacp */
+		if(!strncmp(j->type, sound[i], strlen(sound[i]))) {
+			return E_UNSUPPORTED;
+		}
+	}
+	return 0;
+}
+
+static size_t
+on_stream_header(char *p, size_t size, size_t n, void *arg)
+{
+	Job	*j = arg;
+	size_t	i, k = 0;
+
+	n *= size;
+	if(j->deliver) {
+		return n;			/* a line behind a chunked body */
+	}
+	on_range_header(p, 1, n, j);
+	if(n >= 5 && !memcmp(p, "HTTP/", 5)) {
+		j->type[0] = 0;
+	} else if(n >= 4 && !memcmp(p, "ICY ", 4)) {	/* a radio station */
+		j->status = 200;
+		strcpy(j->type, "audio/mpeg");
+	} else if(n > 13 && line_is(p, "Content-Type")) {
+		for(i = 13; i < n && k + 1 < sizeof(j->type); i++) {
+			if(p[i] > ' ') {
+				j->type[k++] = (char)lower(p[i]);
+			}
+		}
+		j->type[k] = 0;
+	} else if((p[0] == '\r' || p[0] == '\n') && (j->status / 100 == 2 ||
+							j->status >= 400)) {
+		j->refused = stream_refuse(j);
+		if(j->refused) {
+			return 0;
+		}
+		LOCK();
+		j->deliver = 1;
+		UNLOCK();
+	}
+	return n;
+}
+
+static size_t
+on_stream_body(char *p, size_t size, size_t n, void *arg)
+{
+	Job	*j = arg;
+	int	ok;
+
+	n *= size;
+	if(!j->deliver) {
+		return n;			/* the page with a redirect */
+	}
+	ok = j->mix ? mix_down(j, (byte *)p, n) : ring_put(j, (byte *)p, n);
+	j->last_ms = now_ms();
+	return ok ? n : 0;
+}
+
+static void
+run_stream(Job *j)
+{
+	struct curl_slist	*list = 0;
+	CURL	*c = j->curl = g_curl->easy_init();
+	CURLcode rc = CURLE_FAILED_INIT;
+	char	text[32];
+	int	error, from;
+
+	j->start = 0;
+	if(c && common_options(j, c)) {
+		list = g_curl->slist_append(list, "Accept-Encoding: identity");
+		list = g_curl->slist_append(list,
+				"User-Agent: EmuBuddy/" GSPLUS_VERSION_STR);
+		list = g_curl->slist_append(list, "Accept:");
+		list = g_curl->slist_append(list, "Connection: close");
+		if(j->offset) {
+			snprintf(text, sizeof(text), "%lld-", j->offset);
+			g_curl->easy_setopt(c, CURLOPT_RANGE, text);
+		}
+		g_curl->easy_setopt(c, CURLOPT_HTTPHEADER, list);
+		g_curl->easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+		g_curl->easy_setopt(c, CURLOPT_MAXREDIRS, 3L);
+		g_curl->easy_setopt(c, CURLOPT_PATH_AS_IS, 1L);
+		/* a proxy's own answer is not the server's */
+		g_curl->easy_setopt(c, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L);
+		g_curl->easy_setopt(c, CURLOPT_WRITEFUNCTION, on_stream_body);
+		g_curl->easy_setopt(c, CURLOPT_WRITEDATA, j);
+		g_curl->easy_setopt(c, CURLOPT_HEADERFUNCTION,
+							on_stream_header);
+		g_curl->easy_setopt(c, CURLOPT_HEADERDATA, j);
+		g_curl->easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+		g_curl->easy_setopt(c, CURLOPT_XFERINFOFUNCTION, on_progress);
+		g_curl->easy_setopt(c, CURLOPT_XFERINFODATA, j);
+		j->last_ms = now_ms();
+		rc = g_curl->easy_perform(c);
+	}
+	error = j->refused ? j->refused :
+		(rc == CURLE_TOO_MANY_REDIRECTS || (!rc && !j->deliver)) ?
+					E_CONN_REFUSED : error_code(c, rc);
+	if(!error && j->mix && j->mix_n) {	/* a left half without its right */
+		from = (j->mix_n > PLANE) ? j->mix_n - PLANE : 0;
+		ring_put(j, j->mix + from, (size_t)(((j->mix_n > PLANE) ?
+						PLANE : j->mix_n) - from));
+	}
+	if(c) {
+		g_curl->easy_cleanup(c);
+		j->curl = 0;
+	}
+	g_curl->slist_free_all(list);
+	LOCK();
+	j->error = error;
+	UNLOCK();
+}
+
 /* ---- sockets ---- */
 
 /* One WebSocket frame for the server, into the queue; under the lock */
@@ -1023,10 +1222,10 @@ socket_loop(Job *j, CURL *c, curl_socket_t fd)
 {
 	struct pollfd	pfd;
 	byte	rbuf[16384], sbuf[4096];
-	size_t	want = 0, sent, got;
+	size_t	want = 0, sent, got, room;
 	CURLcode rc;
 	long long begin = now_ms(), close_ms = 0;
-	int	reason = -1, may_read, moved, cancel, closing, up;
+	int	reason = -1, moved, cancel, closing, up;
 	int	waiting = -1;
 
 	for(;;) {
@@ -1038,7 +1237,8 @@ socket_loop(Job *j, CURL *c, curl_socket_t fd)
 		if(!want) {
 			want = q_get(&j->in, sbuf, sizeof(sbuf));
 		}
-		may_read = q_count(&j->out) < HELD_MAX;
+		room = j->hold > q_count(&j->out) ?
+					j->hold - q_count(&j->out) : 0;
 		UNLOCK();
 		if(cancel) {
 			return 0;
@@ -1068,12 +1268,13 @@ socket_loop(Job *j, CURL *c, curl_socket_t fd)
 				}
 			}
 		}
-		if(may_read && !close_ms) {
+		if(room && !close_ms) {
 			got = 0;
 			if(waiting != -2) {
 				waiting = peek(fd);
 			}
-			rc = g_curl->easy_recv(c, rbuf, sizeof(rbuf), &got);
+			rc = g_curl->easy_recv(c, rbuf, (room < sizeof(rbuf)) ?
+						room : sizeof(rbuf), &got);
 			if(rc == CURLE_OK && got) {
 				moved = 1;
 				if(j->flags & CON_WS) {
@@ -1111,7 +1312,7 @@ socket_loop(Job *j, CURL *c, curl_socket_t fd)
 			 * Apple may queue something at any time. */
 			memset(&pfd, 0, sizeof(pfd));
 			pfd.fd = fd;
-			pfd.events = (short)(((may_read && !close_ms) ? POLLIN :
+			pfd.events = (short)(((room && !close_ms) ? POLLIN :
 						0) | (want ? POLLOUT : 0));
 			if(!pfd.events || poll(&pfd, 1, 5) < 0) {
 				SLEEP_MS(5);
@@ -1263,6 +1464,13 @@ job_thread(void *arg)
 	case 0x0b:	run_resolve(j);		break;
 	case 0x0c:	run_tcp_ping(j);	break;
 	case 0x10:	run_socket(j);		break;
+	case 0x70:			/* tcp:// has a port, http:// not */
+		if(j->port) {
+			run_socket(j);
+		} else {
+			run_stream(j);
+		}
+		break;
 	case 0x51:
 	case 0x57:	run_range(j);		break;
 	default:	run_http(j);		break;
@@ -1373,6 +1581,9 @@ cogs_net_reset(void)
 		memset(s, 0, sizeof(*s));
 	}
 	job_drop(&g_tool, 1);
+	job_drop(&g_stream.job, 1);
+	g_stream.reply = 0;
+	g_doc_sock = -1;
 }
 
 int
@@ -1439,6 +1650,7 @@ cogs_net_connect(int sock, int flags, int port, const byte *host, int n)
 		return E_INTERNAL;
 	}
 	j->op = 0x10;
+	j->hold = HELD_MAX;
 	j->sock = sock;
 	j->flags = flags;
 	j->port = port;
@@ -1562,6 +1774,9 @@ cogs_net_http(const Cogs_http *h)
 		return E_INTERNAL;
 	}
 	if(h->flags & HTTP_RETAIN) {
+		if(g_doc_sock == h->sock) {
+			g_doc_sock = -1;
+		}
 		free(s->doc);
 		s->doc = 0;
 	}
@@ -1651,6 +1866,8 @@ sock_event(int sock, byte *buf, int *len)
 				if(s->doc) {
 					q_get(&j->out, s->doc,
 							(size_t)s->doc_len);
+					g_doc_sock = sock;
+					g_doc_pos = 0;
 				}
 			}
 			s->parked = j->curl;	/* 0 without KEEPALIVE */
@@ -1662,6 +1879,222 @@ sock_event(int sock, byte *buf, int *len)
 		job_drop(&s->job, 1);
 	}
 	return op;
+}
+
+/* Starts the stream's job, from this place of the file on */
+static int
+stream_start(word32 offset, int reply)
+{
+	const char *url = (const char *)g_stream.url;
+	const char *colon;
+	int	tcp = !strncmp(url, "tcp://", 6), port = 0, code;
+	Job	*j = calloc(1, sizeof(*j));
+
+	if(!j) {
+		return E_INTERNAL;
+	}
+	j->op = 0x70;
+	j->hold = COGS_RING;
+	if(tcp) {
+		url += 6;
+		colon = strchr(url, ':');
+		port = colon ? atoi(colon + 1) : 0;
+		if(port < 1 || port > 65535 ||
+				!host_ok((const byte *)url, (int)(colon - url))) {
+			job_free(j);
+			return E_BAD_FRAME;
+		}
+		j->port = port;
+		snprintf(j->url, sizeof(j->url), "http://%.*s:%d/",
+						(int)(colon - url), url, port);
+	} else {
+		strcpy(j->url, url);
+		j->offset = offset;
+		if(g_stream.wire & WIRE_DOWNMIX) {
+			/* twice as far in the file, and where a block begins */
+			j->offset = offset * 2LL / (2 * PLANE) * (2 * PLANE);
+			j->mix = malloc(PLANE);
+			if(!j->mix) {
+				job_free(j);
+				return E_INTERNAL;
+			}
+		}
+	}
+	code = job_start(&g_stream.job, j);
+	g_stream.reply = code ? 0 : reply;
+	return code;
+}
+
+int
+cogs_net_stream_open(const byte *url, int n, word32 offset, int wire)
+{
+	int	i, failed;
+
+	if(!g_curl) {
+		return E_NOT_JOINED;
+	}
+	if(g_stream.job) {
+		LOCK();			/* a seek that failed left this one */
+		failed = g_stream.job->done && g_stream.job->error;
+		UNLOCK();
+		if(!failed || g_stream.reply) {
+			return E_BUSY;
+		}
+		job_drop(&g_stream.job, 1);
+	}
+	for(i = 0; i < n; i++) {
+		if(url[i] <= ' ' || url[i] == 0x7f) {
+			return E_BAD_FRAME;
+		}
+	}
+	memset(&g_stream, 0, sizeof(g_stream));
+	memcpy(g_stream.url, url, (size_t)n);
+	for(i = 0; g_stream.url[i] && g_stream.url[i] != ':'; i++) {
+		g_stream.url[i] = (byte)lower(g_stream.url[i]);
+	}
+	if(strncmp((char *)g_stream.url, "http://", 7) &&
+			strncmp((char *)g_stream.url, "https://", 8) &&
+			strncmp((char *)g_stream.url, "tcp://", 6)) {
+		return E_UNSUPPORTED;
+	}
+	g_stream.wire = wire;
+	if(offset && !strncmp((char *)g_stream.url, "tcp://", 6)) {
+		return E_UNSUPPORTED;
+	}
+	return stream_start(offset, 0xf0);
+}
+
+int
+cogs_net_stream_seek(int handle, word32 offset)
+{
+	if(handle != 0 || !g_stream.job) {
+		return E_STREAM_NONE;
+	}
+	if(!strncmp((char *)g_stream.url, "tcp://", 6)) {
+		return E_UNSUPPORTED;
+	}
+	if(g_stream.reply) {
+		return E_BUSY;
+	}
+	job_drop(&g_stream.job, 1);
+	return stream_start(offset, 0xf4);
+}
+
+/* STREAM_OPEN or STREAM_SEEK has come to an end: handle, result */
+static int
+stream_event(byte *buf, int *len)
+{
+	Job	*j = g_stream.job;
+	int	op = g_stream.reply, up, done, error;
+
+	LOCK();
+	up = j->deliver || j->connected;
+	done = j->done;
+	error = j->error;
+	UNLOCK();
+	if(!up && !done) {
+		return -1;
+	}
+	g_stream.reply = 0;
+	buf[0] = 0;
+	buf[1] = (byte)(up ? 0 : error ? error : E_INTERNAL);
+	*len = 2;
+	if(!up && op == 0xf0) {
+		job_drop(&g_stream.job, 1);
+	}
+	return op;
+}
+
+static int
+ring_level(size_t n)
+{
+	return (n >= COGS_RING) ? 255 : (int)(n * 255 / COGS_RING);
+}
+
+int
+cogs_net_stream_read(int handle, byte *buf, int max, int *len, int *flags,
+								int *level)
+{
+	Job	*j = g_stream.job;
+	int	i, left, done;
+
+	if(handle == 2 && g_doc_sock >= 0) {
+		left = g_sock[g_doc_sock].doc_len - g_doc_pos;
+		*len = (max < left) ? max : left;
+		if(*len) {
+			memcpy(buf, g_sock[g_doc_sock].doc + g_doc_pos,
+								(size_t)*len);
+		}
+		g_doc_pos += *len;
+		*flags = (*len == left) ? STREAM_END : STREAM_FLOWING;
+		*level = (*len == left) ? 0 : 255;
+		return 0;
+	}
+	if(handle != 0 || !j) {
+		return E_STREAM_NONE;
+	}
+	LOCK();
+	*len = (int)q_get(&j->out, buf, (size_t)max);
+	left = (int)q_count(&j->out);
+	done = j->done;
+	WAKE();
+	UNLOCK();
+	/* A 0 would stop the IIgs's sound chip. A program that wants the
+	 * bytes as they are says so. */
+	for(i = 0; i < *len && !(g_stream.wire & WIRE_NOEQ); i++) {
+		buf[i] = buf[i] ? buf[i] : 1;
+	}
+	g_stream.total += (word32)*len;
+	*level = ring_level((size_t)left);
+	*flags = !done ? STREAM_FLOWING | (left ? 0 : STREAM_STALLED) :
+						left ? 0 : STREAM_END;
+	return 0;
+}
+
+int
+cogs_net_stream_stat(int handle, Cogs_stream *st)
+{
+	Job	*j = g_stream.job;
+
+	memset(st, 0, sizeof(*st));
+	if(handle == 2 && g_doc_sock >= 0) {
+		st->total = (word32)g_doc_pos;
+		st->buffered = (word32)(g_sock[g_doc_sock].doc_len - g_doc_pos);
+		st->level = st->buffered ? 255 : 0;
+		st->state = st->buffered ? 2 : 3;
+		return 0;
+	}
+	if(handle != 0 || !j) {
+		return E_STREAM_NONE;
+	}
+	LOCK();
+	st->buffered = (word32)q_count(&j->out);
+	st->state = g_stream.reply ? 1 : !j->done ? 2 : j->error ? 4 : 3;
+	UNLOCK();
+	st->level = ring_level(st->buffered);
+	st->total = g_stream.total;
+	return 0;
+}
+
+int
+cogs_net_stream_close(int handle)
+{
+	if(handle == 2 && g_doc_sock >= 0) {
+		g_doc_sock = -1;	/* JSON_GET still has the document */
+		return 0;
+	}
+	if(handle != 0 || !g_stream.job) {
+		return E_STREAM_NONE;
+	}
+	job_drop(&g_stream.job, 1);
+	g_stream.reply = 0;
+	return 0;
+}
+
+int
+cogs_net_streaming(void)
+{
+	return g_stream.job != 0;
 }
 
 int
@@ -1684,6 +2117,9 @@ cogs_net_event(byte *buf, int *len)
 			job_drop(&g_tool, 1);
 			return op;
 		}
+	}
+	if(g_stream.reply && (op = stream_event(buf, len)) >= 0) {
+		return op;
 	}
 	for(i = 0; i < COGS_SOCKETS && op < 0; i++) {
 		op = sock_event(g_next, buf, len);
@@ -1874,6 +2310,50 @@ cogs_net_tls_info(byte *buf)
 {
 	memset(buf, 0, 5);
 	return 5;
+}
+
+int
+cogs_net_stream_open(const byte *url, int n, unsigned offset, int wire)
+{
+	(void)url; (void)n; (void)offset; (void)wire;
+	return E_NOT_JOINED;
+}
+
+int
+cogs_net_stream_seek(int handle, unsigned offset)
+{
+	(void)handle; (void)offset;
+	return E_STREAM_NONE;
+}
+
+int
+cogs_net_stream_read(int handle, byte *buf, int max, int *len, int *flags,
+								int *level)
+{
+	(void)handle; (void)buf; (void)max; (void)len; (void)flags;
+	(void)level;
+	return E_STREAM_NONE;
+}
+
+int
+cogs_net_stream_stat(int handle, Cogs_stream *st)
+{
+	(void)handle;
+	memset(st, 0, sizeof(*st));
+	return E_STREAM_NONE;
+}
+
+int
+cogs_net_stream_close(int handle)
+{
+	(void)handle;
+	return E_STREAM_NONE;
+}
+
+int
+cogs_net_streaming(void)
+{
+	return 0;
 }
 
 int

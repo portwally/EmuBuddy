@@ -56,6 +56,15 @@ class Web(http.server.BaseHTTPRequestHandler):
         elif p.startswith("/grow/"):
             DISKS[p[6:]] += bytes(512)
             self.answer(200)
+        elif p.startswith("/range/"):       # a file that can be read from any place on
+            r = self.headers.get("Range")
+            a = int(r.split("=")[1].rstrip("-")) if r else 0
+            if a >= size:
+                self.answer(416, b"behind the end")
+            else:
+                self.answer(206 if r else 200, BIG[a:size], **{"Content-Range": "bytes %d-%d/%d" % (a, size - 1, size)} if r else {})
+        elif p.startswith("/type/"):
+            self.answer(200, b"sound", **{"Content-Type": p[6:]})
         elif p == "/until-close":
             self.send_response(200)
             self.end_headers()
@@ -210,6 +219,10 @@ class Echo(socketserver.BaseRequestHandler):
             if d.endswith(b"bye"):
                 return
 
+class Talk(socketserver.BaseRequestHandler):
+    def handle(self):
+        self.request.sendall(BIG[:100000])
+
 def blocks(n):                          # byte i of block b, as in test_cogs.c
     return bytes((b * 3 + b // 256 + i) & 255 for b in range(n) for i in range(512))
 
@@ -255,7 +268,7 @@ if shutil.which("openssl"):
     tls = serve(Echo, ctx)
 else:
     print("no openssl program: the TLS checks are left out")
-ports = [serve(Web), serve(Echo), nobody, tls]
+ports = [serve(Web), serve(Echo), nobody, tls, serve(Talk)]
 failed = subprocess.run([exe] + [str(p) for p in ports], timeout=300).returncode != 0
 if len(sys.argv) > 2:
     failed |= subprocess.run([exe, "web", sys.argv[2]], timeout=60).returncode != 0

@@ -17,8 +17,11 @@
  * of DATA: a store with an index register reads DATA first, and that byte
  * must go back before anything else happens (cogs_io_write).
  *
- * These files know nothing of the emulator but slotcard.h and
- * cfg_file_update_ptr(), so that tests/test_cogs.c can use them alone. */
+ * cogs_link.c carries the frames of the Apple's own TCP/IP.
+ *
+ * These files know nothing of the emulator but slotcard.h, the network of
+ * uthernet2.h and cfg_file_update_ptr(), so that tests/test_cogs.c can use
+ * them alone. */
 
 #ifdef _WIN32
 # define _CRT_RAND_S			/* rand_s(), before stdlib.h */
@@ -29,6 +32,7 @@
 #include <time.h>
 #include "slotcard.h"
 #include "cogs.h"
+#include "cogs_link.h"
 #include "cogs_net.h"
 #include "cogs_vol.h"
 
@@ -55,7 +59,7 @@ char	*g_cogs_cardcfg = "";
 #define TX_SIZE		4096	/* Apple to card */
 #define RX_SIZE		16384	/* card to Apple */
 #define MAX_PAYLOAD	2048	/* of a command */
-#define REPLY_ROOM	512	/* no reply is longer, but JSON_GET's */
+#define REPLY_ROOM	512	/* no reply is longer, see also room_for() */
 #define JSON_CHUNK	1024
 #define PREFS_MAX	32
 #define CARDCFG_LEN	22
@@ -77,6 +81,7 @@ static time_t	g_power_on;
 static int	g_net;			/* this computer has libcurl */
 static byte	*g_json;		/* a value for JSON_GET, going out */
 static int	g_json_len, g_json_pos;
+static int	g_no_room;		/* a command waits for room */
 
 /* The disk commands that wait for the network, one for each unit */
 static struct {
@@ -215,15 +220,18 @@ put32(byte *p, word32 v)
 	p[3] = (byte)(v >> 24);
 }
 
+static word32
+get32(const byte *p)
+{
+	return p[0] | (p[1] << 8) | (p[2] << 16) | ((word32)p[3] << 24);
+}
+
 /* The card has no radio: it is always joined to one network, the computer's
  * own, which it calls EmuBuddy. The addresses are those that the Uthernet II
- * and Marinetti see too (net_slirp.c); the card's is one of its own there. */
+ * and Marinetti see too (net_slirp.c); the card's is in cogs_link.c. */
 #define NET_NAME	"EmuBuddy"
 #define NET_RSSI	0xd8		/* -40 dBm */
-static const byte g_net_ip[4] = { 192, 168, 64, 3 };
 static const byte g_net_mask[4] = { 255, 255, 255, 0 };
-static const byte g_net_gate[4] = { 192, 168, 64, 1 };	/* and DNS */
-static const byte g_net_mac[6] = { 0x02, 'E', 'B', 0, 0, 3 };
 
 /* Link state for STATUS, NETINFO and the STATUS register: 0 down, 2 up */
 static int
@@ -381,7 +389,8 @@ takes_no_payload(int op)
 {
 	switch(op) {
 	case 0x00: case 0x01: case 0x02: case 0x05: case 0x06: case 0x08:
-	case 0x09: case 0x0a: case 0x0f: case 0x34: case 0x44: case 0x54:
+	case 0x09: case 0x0a: case 0x0f: case 0x34: case 0x42: case 0x44:
+	case 0x54:
 	case 0x5a: case 0x68:
 		return 1;
 	}
@@ -608,9 +617,76 @@ volumes_abort(void)		/* the commands, not the disks */
 	g_window_stores = 0;
 }
 
+/* Byte streams. Every reply begins with the handle and the result. */
+static void
+stream_command(int op, const byte *p, int n, byte *r)
+{
+	Cogs_stream	st;
+	word32	offset = 0;
+	int	len = 2, wire = 0, max, flags = 0, level = 0, url;
+
+	url = (op == 0x70 && n) ? p[0] : 0;
+	if((op == 0x70) ? !url || (n != 1 + url && n != 5 + url && n != 6 + url) :
+			n != ((op == 0x71) ? 3 : (op == 0x74) ? 5 : 1)) {
+		bad_frame();
+		return;
+	}
+	memset(r, 0, 12);
+	r[0] = p[0];
+	switch(op) {
+	case 0x70:
+		if(n > 1 + url) {
+			offset = get32(p + 1 + url);
+			wire = (n == 6 + url) ? p[5 + url] : 0;
+		}
+		/* The tool sets and pages of the real card are its own */
+		r[0] = (url > 7 && !memcmp(p + 1, "tool://", 7)) ? 1 :
+			(url > 6 && !memcmp(p + 1, "card:/", 6)) ? 3 : 0;
+		r[1] = (byte)(r[0] ? E_UNSUPPORTED :
+			cogs_net_stream_open(p + 1, url, offset, wire));
+		if(r[1] == 0) {
+			return;			/* the reply comes later */
+		}
+		break;
+	case 0x71:
+		max = p[1] | (p[2] << 8);
+		if(max > COGS_STREAM_MAX) {
+			max = COGS_STREAM_MAX;
+		}
+		n = 0;
+		r[1] = (byte)cogs_net_stream_read(p[0], r + 6, max, &n, &flags,
+								&level);
+		r[2] = (byte)flags;
+		r[3] = (byte)level;
+		r[4] = (byte)n;
+		r[5] = (byte)(n >> 8);
+		len = 6 + n;
+		break;
+	case 0x72:
+		r[1] = (byte)cogs_net_stream_close(p[0]);
+		break;
+	case 0x73:
+		r[1] = (byte)cogs_net_stream_stat(p[0], &st);
+		r[2] = (byte)st.state;
+		r[3] = (byte)st.level;
+		put32(r + 4, st.buffered);
+		put32(r + 8, st.total);
+		len = 12;
+		break;
+	case 0x74:
+		r[1] = (byte)cogs_net_stream_seek(p[0], get32(p + 1));
+		if(r[1] == 0) {
+			return;
+		}
+		break;
+	}
+	send_frame(op | 0x80, r, len);
+}
+
 static void
 command(int op, const byte *p, int n)
 {
+	static byte	big[6 + COGS_STREAM_MAX];
 	byte	r[REPLY_ROOM], prefs[PREFS_MAX];
 	word32	now = (word32)time(0);
 	int	len = 0, i;
@@ -636,7 +712,7 @@ command(int op, const byte *p, int n)
 	case 0x01:	/* STATUS */
 		r[0] = (byte)link_state();
 		if(g_net) {
-			memcpy(r + 1, g_net_ip, 4);
+			memcpy(r + 1, g_cogs_ip, 4);
 			r[5] = NET_RSSI;
 		}
 		r[8] = (byte)cogs_net_active();
@@ -688,17 +764,18 @@ command(int op, const byte *p, int n)
 		r[0] = (byte)link_state();
 		len = 29;
 		if(g_net) {
-			memcpy(r + 1, g_net_ip, 4);
+			memcpy(r + 1, g_cogs_ip, 4);
 			memcpy(r + 5, g_net_mask, 4);
-			memcpy(r + 9, g_net_gate, 4);
-			memcpy(r + 13, g_net_gate, 4);
-			memcpy(r + 21, g_net_mac, 6);
+			memcpy(r + 9, g_cogs_gate, 4);
+			memcpy(r + 13, g_cogs_gate, 4);
+			memcpy(r + 21, g_cogs_mac, 6);
 			r[27] = NET_RSSI;
 			r[28] = (byte)strlen(NET_NAME);
 			memcpy(r + 29, NET_NAME, r[28]);
 			len += r[28];
 		}
-		len += 6;		/* the link layer: off (phase 4) */
+		cogs_link_info(r + len);
+		len += 6;
 		break;
 	case 0x09:	/* TLS_INFO */
 		len = cogs_net_tls_info(r);
@@ -815,12 +892,43 @@ command(int op, const byte *p, int n)
 	case 0x34:	/* NONCE_CANCEL: no scan ever runs */
 		send_error(NO_SOCKET, E_SOCKET_STATE, "no scan");
 		return;
-	case 0x41:	/* LINK_FRAME */
-	case 0x6a:	/* SP_SCAN: these two never get an answer. The second
-			 * is for the real card's ROM, see cogs_vol_host() above */
-		return;
-	case 0x44:	/* LINK_POLL: nothing queued */
+	case 0x40:	/* LINK_OPEN */
+		if(n != 1) {
+			bad_frame();
+			return;
+		}
+		r[0] = (byte)(g_net ? cogs_link_open(p[0]) : E_NOT_JOINED);
+		len = 1;
 		break;
+	case 0x41:	/* LINK_FRAME */
+		cogs_link_send(p, n);
+		return;
+	case 0x42:	/* LINK_CLOSE */
+		cogs_link_close();
+		len = 1;
+		break;
+	case 0x43:	/* LINK_IP */
+		if(n != 4) {
+			bad_frame();
+			return;
+		}
+		r[0] = (byte)cogs_link_ip(p);
+		len = 1;
+		break;
+	case 0x44:	/* LINK_POLL: a frame, or nothing */
+		len = cogs_link_take(big, 1);
+		send_frame(0xc4, big, len);
+		return;
+	case 0x6a:	/* SP_SCAN: no answer either. It is for the real card's
+			 * ROM, see cogs_vol_host() above */
+		return;
+	case 0x70:	/* STREAM_OPEN */
+	case 0x71:	/* STREAM_READ */
+	case 0x72:	/* STREAM_CLOSE */
+	case 0x73:	/* STREAM_STAT */
+	case 0x74:	/* STREAM_SEEK */
+		stream_command(op, p, n, big);
+		return;
 	/* $50-$5B always answer with their own opcode, so that a disk driver
 	 * never waits in vain. */
 	case 0x50:	/* VOL_OPEN */
@@ -893,8 +1001,18 @@ command(int op, const byte *p, int n)
 	send_frame(op | 0x80, r, len);
 }
 
+/* The room that a command's reply may need, without its header */
+static word32
+room_for(int op)
+{
+	return (op == 0x71) ? 6 + COGS_STREAM_MAX :
+		(op == 0x44) ? COGS_FRAME_MAX : REPLY_ROOM;
+}
+
 /* Carries out every complete command in the FIFO. One that finds no room for
- * its reply waits there until the Apple has read some. */
+ * its reply waits there until the Apple has read some; until then nothing else
+ * goes into the FIFO either (g_no_room), or a fast server could fill it again
+ * and again. */
 static void
 run_commands(void)
 {
@@ -902,6 +1020,7 @@ run_commands(void)
 	word32	have, len, i;
 	int	op;
 
+	g_no_room = 0;
 	while(json_work() && (have = g_tx_wr - g_tx_rd) != 0 &&
 				RX_SIZE - rx_count() >= REPLY_ROOM + 3) {
 		op = tx_peek(0);
@@ -927,6 +1046,10 @@ run_commands(void)
 		for(i = 0; i < len; i++) {
 			payload[i] = tx_peek(3 + i);
 		}
+		if(RX_SIZE - rx_count() < room_for(op) + 3) {
+			g_no_room = 1;
+			return;
+		}
 		g_tx_rd += 3 + len;
 		command(op, payload, (int)len);
 	}
@@ -937,10 +1060,17 @@ run_commands(void)
 static void
 net_work(void)
 {
-	byte	buf[COGS_EVENT_MAX];
+	byte	buf[COGS_EVENT_MAX > COGS_FRAME_MAX ? COGS_EVENT_MAX :
+							COGS_FRAME_MAX];
 	int	op, len;
 
-	while(!g_json && RX_SIZE - rx_count() >=
+	/* frames of a link that is not polled */
+	while(!g_json && !g_no_room && RX_SIZE - rx_count() >=
+			3 + COGS_FRAME_MAX + 2 * (REPLY_ROOM + 3) &&
+			(len = cogs_link_take(buf, 0)) != 0) {
+		send_frame(0x96, buf, len);
+	}
+	while(!g_no_room && !g_json && RX_SIZE - rx_count() >=
 				3 + COGS_EVENT_MAX + 2 * (REPLY_ROOM + 3)) {
 		op = cogs_net_event(buf, &len);
 		if(op < 0) {
@@ -1013,8 +1143,8 @@ cogs_io_read(int reg, unsigned long long dfcyc)
 		return rx_count() & 0xff;
 	case 0x3:
 		return g_rxhi;
-	case 0x4:	/* LINKQ: no frames from the network */
-		return 0;
+	case 0x4:	/* LINKQ: frames waiting for LINK_POLL */
+		return (unsigned)cogs_link_queued();
 	case 0x5:
 		return COGS_ID;
 	case 0x6:
@@ -1041,8 +1171,8 @@ cogs_io_read(int reg, unsigned long long dfcyc)
 		g_wide_val = rx_pop();
 		return g_wide_val;
 	default:	/* +D-+F: the unit that was selected. For the card
-			 * itself bit 7 would mean a stream: there is none */
-		view = 0;
+			 * itself bit 7 means a stream */
+		view = (g_unit == 8 && cogs_net_streaming()) ? 0x80 : 0;
 		blocks = 0;
 		if(g_unit < COGS_UNITS) {
 			view = cogs_vol_view(g_unit, &blocks);
@@ -1075,7 +1205,7 @@ cogs_io_write(int reg, unsigned val, unsigned long long dfcyc)
 		if(val & CTL_RESET) {
 			val |= CTL_FLUSH_RX | CTL_FLUSH_TX;
 			g_cda = 0;
-			cogs_net_reset();
+			cogs_net_reset();	/* a link stays open */
 			volumes_abort();
 		}
 		if(val & (CTL_VIEWS | CTL_WINDOW)) {
@@ -1162,6 +1292,7 @@ static void
 cogs_reset(void)
 {
 	cogs_net_reset();
+	cogs_link_close();
 	volumes_abort();
 	cogs_sp_reset();
 	g_unit = 0;
@@ -1194,6 +1325,7 @@ cogs_attach(int slot)
 	}
 	g_slot = slot;
 	cogs_net_reset();
+	cogs_link_close();
 	cogs_vol_drop_all();
 	if(slot) {
 		g_net = cogs_net_start();

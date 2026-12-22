@@ -5,7 +5,7 @@ does the network work itself: Wi-Fi, TCP, TLS, HTTPS, JSON. The IIgs talks to it
 a disk drive whose disk images come from a web server, and it plays music and radio streams.
 
 Written 2026-12-22 from the CoGS Technical Reference (firmware 1.53, revision 50, https://a2cogs.com/docs/techref.md).
-Phases 0 to 3 are done (sections 8 to 11). Chapter numbers below are those of the Technical Reference.
+Phases 0 to 4 are done (sections 8 to 12). Chapter numbers below are those of the Technical Reference.
 
 ## 1. What is published, and what is not
 
@@ -168,7 +168,7 @@ TLS_INFO, and the Wi-Fi commands, which show one network, "EmuBuddy", that is al
 - PING now reports `$3F`: network, TLS, HTTP, hash, random, JSON. Bit 7, the network tools, stays off, because
   ICMP_PING and TRACEROUTE answer "unsupported". Without libcurl everything is as in phase 1.
 - Every network name and password is accepted, none is stored, and the log leaves them out.
-- The card shows 192.168.64.3, an address of EmuBuddy's own network (`net_slirp.c`). Its connections are those of the
+- The card shows 192.168.64.3 (since phase 4 192.168.64.253), an address of EmuBuddy's own network (`net_slirp.c`). Its connections are those of the
   computer, so 127.0.0.1 is the computer itself.
 - Only `http://` and `https://` addresses, also after a redirect. libcurl could otherwise read the computer's files.
 - What the FIFO has no room for is held in the computer's memory. Above 256 KB the server is made to wait; nothing is
@@ -237,3 +237,41 @@ be the name EmuBuddy, the internet address or another rule. EmuBuddy does not di
 look at it. The catalogue on a2cogs.com itself can be read.
 
 **Not tried:** a real CoGS Image Manager share (writing was tested with our own server, after chapter 6), Windows and Linux.
+
+## 12. Results of phase 4 (2026-12-22)
+
+**Byte streams** (`$70` to `$74`, in `cogs_net.c`): http, https and `tcp://`, with the card's 32 KB ring. While it is full
+the server waits. Seeking, making stereo mono, and handle 2 (the document that an HTTP command with RETAIN left) work as
+described. While a stream is open the card says so in its state register.
+
+**Link layer** (`$40` to `$44` and `$96`, `cogs_link.c`): the frames go into EmuBuddy's own network, the same as the
+Uthernet II's (`net_slirp.c`). Bridge and NAT mode, polled or as events. The web gateway starts for it, too.
+
+**What works**
+
+- The SDK's Stream example, at 2.8 and 128 MHz, with a page from a2cogs.com.
+- GS/OS 6.1 with Marinetti and the "CoGS" link layer 1.4, at 2.8 and 128 MHz: it connects while the system starts and
+  gets its address by DHCP. The browser Peel then shows pages from this computer (192.168.64.254) and, at 128 MHz, from
+  the internet by name. A page of 67 KB arrives complete at both speeds. It also works with a network disk mounted, and
+  with an Uthernet II in slot 3. The web gateway starts.
+- NAT mode with a test program against the real libslirp: a DNS question and the start of a TCP connection.
+- `tests/run_cogs.py`: about 1713 checks (the number varies a little with the timing), also clean under the address and thread sanitizers. The link layer is tested there
+  against an imitated network.
+
+**Choices**
+
+- The card's own address is now 192.168.64.253. The old one, .3, could be given to a second DHCP client.
+- The Apple is one more machine in EmuBuddy's network, not in the house's: nobody outside can call it.
+- No MP3 and no other compressed sound: such a stream is refused with code 11. No equalizer. `tool://` and `card:/`
+  are refused as well; what they deliver exists only in the real firmware.
+- Without the wire byte's NOEQ bit a `$00` arrives as `$01`, as on the card, because a zero stops the IIgs's sound chip.
+- A soft reset (CONTROL bit 0) ends streams and leaves an open link alone; the slot's RESET ends both. The Technical
+  Reference does not say what happens to the link.
+- LINK_IP without an open link answers 8. A seek that fails leaves the stream in the state "error"; it can be closed, or
+  replaced by a new STREAM_OPEN.
+
+**Also fixed:** the very first UDP packet after the network had started was lost (libslirp did not know the time yet).
+That concerned the Uthernet II, too.
+
+**Not tried:** NAT mode from Marinetti, the IP65 driver, a program that plays sound through a stream, a page
+through the web gateway, Windows (it compiles) and Linux.

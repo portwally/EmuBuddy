@@ -569,9 +569,7 @@ deliver(void)
 void
 uthernet2_poll(void)
 {
-	if(g_net_up) {
-		net_poll();
-	}
+	net_poll();		/* does nothing until net_init() */
 	deliver();
 	hw_poll();
 }

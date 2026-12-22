@@ -24,6 +24,7 @@
 #define E_BUSY		15
 #define E_VOL_NOMOUNT	16
 #define E_VOL_RANGE	17
+#define E_STREAM_NONE	18
 #define E_WIN_SHORT	19
 #define E_VOL_DUP	20
 #define E_WS_UPGRADE	23
@@ -60,6 +61,33 @@ const char *cogs_error_text(int code);
 int	cogs_net_active(void);		/* how many sockets are in use */
 /* The document that an HTTP command with RETAIN left for this socket, or 0 */
 const unsigned char *cogs_net_retained(int sock, int *len);
+/* Byte streams. Handle 0 is the one network stream; its STREAM_OPEN and
+ * STREAM_SEEK are answered by an event of cogs_net_event() if these return 0.
+ * Handle 2 reads the document that the last HTTP command with RETAIN left. */
+#define COGS_RING	32768		/* what the card holds of a stream */
+#define COGS_STREAM_MAX	4096		/* bytes in one STREAM_READ */
+/* its wire byte */
+#define WIRE_NOEQ	0x04
+#define WIRE_DOWNMIX	0x08
+/* STREAM_READ's flags */
+#define STREAM_FLOWING	0x01
+#define STREAM_END	0x02
+#define STREAM_STALLED	0x04
+typedef struct Cogs_stream {
+	int	state;		/* 1 connecting, 2 flowing, 3 ended, 4 error */
+	int	level;		/* how full the ring is, 0-255 */
+	unsigned buffered, total;
+} Cogs_stream;
+int	cogs_net_stream_open(const unsigned char *url, int n, unsigned offset,
+								int wire);
+int	cogs_net_stream_seek(int handle, unsigned offset);
+/* These return 0 or a code, E_STREAM_NONE without an open stream */
+int	cogs_net_stream_read(int handle, unsigned char *buf, int max, int *len,
+						int *flags, int *level);
+int	cogs_net_stream_stat(int handle, Cogs_stream *st);
+int	cogs_net_stream_close(int handle);
+int	cogs_net_streaming(void);		/* handle 0 is in use */
+
 /* The payload of the TLS_INFO reply (at most 200 bytes); returns its length */
 int	cogs_net_tls_info(unsigned char *buf);
 

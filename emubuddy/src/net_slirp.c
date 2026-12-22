@@ -14,7 +14,8 @@
  *   (usually the router), and the DNS address must stay .1 for existing
  *   disks. So slirp's "host" is .254 and its "name server" is .1; slirp
  *   answers ARP for both, and routes whatever a guest sends to either.
- * Everything runs on the emulator thread from uthernet2_poll(). */
+ * Everything runs on the emulator thread, from uthernet2_poll() or, without
+ * an Uthernet II, from the main loop. */
 #include "uthernet2.h"
 #include <libslirp.h>
 #include <stdio.h>
@@ -43,6 +44,7 @@ typedef int slirp_os_socket;
 #endif
 
 static Slirp	*g_slirp;
+static void	(*g_receiver)(const uint8_t *frame, int len);
 
 #define MAX_FDS	256
 static Pfd	g_fds[MAX_FDS];
@@ -72,6 +74,9 @@ cb_send(const void *buf, size_t len, void *opaque)
 {
 	(void)opaque;
 	uthernet2_rx_frame((const uint8_t *)buf, (int)len);
+	if(g_receiver) {
+		g_receiver((const uint8_t *)buf, (int)len);
+	}
 	return (slirp_ssize_t)len;
 }
 
@@ -231,6 +236,8 @@ net_init(void)
 	printf("slirp: network up (192.168.64.0/24, gateway and DNS "
 				"192.168.64.1, DHCP from 192.168.64.2, this computer "
 				"is " NET_HOST_ADDR ")\n");
+	net_poll();	/* slirp learns the time only here; without it the
+			 * first UDP packet would at once count as too old */
 	return 0;
 }
 
@@ -275,6 +282,12 @@ net_shutdown(void)
 		slirp_cleanup(g_slirp);
 		g_slirp = NULL;
 	}
+}
+
+void
+net_set_receiver(void (*fn)(const uint8_t *frame, int len))
+{
+	g_receiver = fn;
 }
 
 const char *

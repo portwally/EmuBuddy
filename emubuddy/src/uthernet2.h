@@ -33,6 +33,9 @@ int	net_init(void);			/* 0 ok */
 void	net_send(const uint8_t *frame, int len);
 void	net_poll(void);
 void	net_shutdown(void);
+/* A second machine in the same network, the CoGS card's link layer
+ * (cogs_link.c): it gets every frame as well and picks out its own. */
+void	net_set_receiver(void (*fn)(const uint8_t *frame, int len));
 const char *net_backend_name(void);
 
 #endif

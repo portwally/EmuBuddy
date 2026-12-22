@@ -25,6 +25,12 @@ net_shutdown(void)
 {
 }
 
+void
+net_set_receiver(void (*fn)(const uint8_t *frame, int len))
+{
+	(void)fn;
+}
+
 const char *
 net_backend_name(void)
 {

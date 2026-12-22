@@ -122,6 +122,7 @@ set(GSPLUS_CORE_SOURCES
     cogs.c
     cogs_net.c
     cogs_vol.c
+    cogs_link.c
     cogs_sp.c
     cogs_json.c
     romfile.c
@@ -292,7 +293,7 @@ target_link_libraries(gsplus_core_sdl PUBLIC eb_cogs_net)
 #   cmake --build build --target test_cogs && build/test_cogs
 #   python3 emubuddy/src/tests/run_cogs.py build/test_cogs
 add_executable(test_cogs EXCLUDE_FROM_ALL tests/test_cogs.c cogs.c cogs_net.c
-    cogs_vol.c cogs_json.c)
+    cogs_vol.c cogs_link.c cogs_json.c)
 target_link_libraries(test_cogs PRIVATE eb_cogs_net)
 
 # Host test for the FujiNet connection (fujinet.c):

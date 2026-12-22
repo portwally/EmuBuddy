@@ -29,6 +29,8 @@
 #include "ui.h"
 #include "uthernet2.h"
 #include "webgate.h"
+#include "cogs.h"
+#include "cogs_link.h"
 void fujinet_run_stop(void);
 #include "localtalk.h"
 #include "cli.h"
@@ -3120,9 +3122,14 @@ main(int argc, char **argv)
 	uthernet2_reset();
 	while(!g_quit_requested) {
 		ret = run_16ms();
+		/* network in/out, once per frame */
 		if(g_uthernet2_slot) {
-			uthernet2_poll();	/* network in/out, once per frame */
-			webgate_poll(uthernet2_active());
+			uthernet2_poll();
+		} else if(cogs_link_active()) {
+			net_poll();
+		}
+		if(g_uthernet2_slot || g_cogs_slot) {
+			webgate_poll(uthernet2_active() || cogs_link_active());
 		}
 		printer_vbl();		/* eject an unfinished printed page */
 		{	/* AppleTalk says when it starts and which node the IIgs is */

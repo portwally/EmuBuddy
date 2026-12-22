@@ -16,6 +16,8 @@
 #include "../cogs.h"
 #include "../cogs_vol.h"
 #include "../cogs_net.h"
+#include "../cogs_link.h"
+#include "../uthernet2.h"
 
 typedef unsigned char byte;
 
@@ -53,6 +55,31 @@ cfg_file_update_ptr(char **strptr, const char *str, int need_update)
 void
 cogs_sp_reset(void)		/* cogs_sp.c needs the whole emulator */
 {
+}
+
+/* a network that keeps what the card sends, for test_link() */
+static void	(*g_to_card)(const uint8_t *frame, int len);
+static byte	g_sent[2048];
+static int	g_sent_len, g_sent_n;
+
+int
+net_init(void)
+{
+	return 0;
+}
+
+void
+net_set_receiver(void (*fn)(const uint8_t *frame, int len))
+{
+	g_to_card = fn;
+}
+
+void
+net_send(const uint8_t *f, int len)
+{
+	memcpy(g_sent, f, (size_t)len);
+	g_sent_len = len;
+	g_sent_n++;
 }
 
 #define CHECK(c)	check((c) != 0, #c, __LINE__)
@@ -547,6 +574,278 @@ get_wait(void)		/* the next frame, awaited for 20 seconds */
 	return -1;
 }
 
+/* ---- the link layer ---- */
+
+static int
+command1(int op, int arg)	/* one byte there, one byte back */
+{
+	byte	b = (byte)arg;
+
+	frame(op, &b, 1);
+	return (get() == (op | 0x80) && g_len == 1) ? g_buf[0] : -1;
+}
+
+/* An Ethernet frame of n bytes: IP, or ARP if ip is 0 */
+static byte	g_frame[1600];
+static void
+ether(int n, int multicast, const char *ip)
+{
+	int	a[4] = { 0 }, i;
+
+	for(i = 0; i < n; i++) {
+		g_frame[i] = (byte)(i * 3 + n);
+	}
+	memset(g_frame, multicast ? 0xff : 2, 6);
+	g_frame[12] = 8;
+	g_frame[13] = ip ? 0 : 6;
+	g_frame[14] = 0x45;
+	g_frame[16] = (byte)((n - 14) >> 8);
+	g_frame[17] = (byte)(n - 14);
+	if(ip) {
+		sscanf(ip, "%d.%d.%d.%d", &a[0], &a[1], &a[2], &a[3]);
+		for(i = 0; i < 4; i++) {
+			g_frame[30 + i] = (byte)a[i];
+		}
+	}
+}
+
+static int
+polled(int n)			/* LINK_POLL gives g_frame, n bytes; 0 = none */
+{
+	frame(0x44, 0, 0);
+	return get() == 0xc4 && g_len == n && !memcmp(g_buf, g_frame, (size_t)n);
+}
+
+static unsigned
+sum16(const byte *p, int n, unsigned s)
+{
+	int	i;
+
+	for(i = 0; i < n; i++) {
+		s += (i & 1) ? p[i] : (unsigned)p[i] << 8;
+	}
+	while(s >> 16) {
+		s = (s & 0xffff) + (s >> 16);
+	}
+	return s;
+}
+
+/* The right checksums for the IP packet p, or (set 0) are they right? */
+static int
+checksums(byte *p, int n, int set)
+{
+	int	at = (p[9] == 6) ? 36 : 26;
+	unsigned v;
+
+	if(set) {
+		p[10] = p[11] = p[at] = p[at + 1] = 0;
+		v = ~sum16(p, 20, 0);
+		p[10] = (byte)(v >> 8);
+		p[11] = (byte)v;
+		v = ~sum16(p + 12, n - 12, p[9] + (unsigned)n - 20);
+		p[at] = (byte)(v >> 8);
+		p[at + 1] = (byte)v;
+	}
+	return sum16(p, 20, 0) == 0xffff &&
+		sum16(p + 12, n - 12, p[9] + (unsigned)n - 20) == 0xffff;
+}
+
+static int
+netinfo_link(const char *want)		/* its last six bytes */
+{
+	frame(8, 0, 0);
+	return get() == 0x88 && g_len == 35 + g_buf[28] &&
+				!memcmp(g_buf + 29 + g_buf[28], want, 6);
+}
+
+static void
+test_link(void)
+{
+	static const byte mac[6] = { 2, 'E', 'B', 0, 0, 3 };
+	byte	p[600];
+	int	i, n;
+
+	CHECK(netinfo_link("\0\0\0\0\0\0"));
+	if(!g_up) {
+		CHECK(command1(0x40, 0x80) == 1);
+		return;
+	}
+	frame(8, 0, 0);
+	CHECK(get() == 0x88 && !memcmp(g_buf + 21, mac, 6));
+	CHECK(command1(0x40, 2) == 10);
+	frame(0x43, "\1\2\3\4", 4);		/* no link yet */
+	CHECK(get() == 0xc3 && g_buf[0] == 8);
+	ether(60, 0, "192.168.64.2");
+	g_sent_n = 0;
+	frame(0x41, g_frame, 60);
+	CHECK(g_sent_n == 0);
+
+	/* polled: one frame at a time, and nothing by itself */
+	CHECK(command1(0x40, 0x80) == 0);
+	CHECK(netinfo_link("\1\200\0\0\0\0"));
+	CHECK(rd(4) == 0 && polled(0));
+	frame(0x41, g_frame, 60);
+	CHECK(g_sent_n == 1 && g_sent_len == 60 && !memcmp(g_sent, g_frame, 60));
+	frame(0x41, g_frame, 13);		/* no frame at all, and too long */
+	frame(0x41, g_frame, 1515);
+	CHECK(g_sent_n == 1);
+	frame(0x41, g_frame, 1514);
+	CHECK(g_sent_n == 2 && g_sent_len == 1514);
+	g_to_card(g_frame, 60);
+	ether(1514, 0, "192.168.64.7");		/* any address until LINK_IP */
+	g_to_card(g_frame, 1514);
+	CHECK(rd(4) == 2 && rd(1) == IDLE);
+	ether(60, 0, "192.168.64.2");
+	CHECK(polled(60) && rd(4) == 1);
+	ether(1514, 0, "192.168.64.7");
+	CHECK(polled(1514) && rd(4) == 0 && polled(0));
+	/* what does not go to the Apple */
+	ether(60, 0, "192.168.64.253");
+	g_to_card(g_frame, 60);			/* the card's own */
+	ether(60, 0, "224.0.0.251");
+	g_frame[0] = 1;
+	g_to_card(g_frame, 60);			/* multicast */
+	ether(60, 0, "192.168.64.2");
+	g_frame[12] = 0x86;
+	g_to_card(g_frame, 60);			/* IPv6 */
+	CHECK(rd(4) == 0);
+	/* with an address: its own, broadcasts and ARP */
+	frame(0x43, "\300\250\100\2", 4);
+	CHECK(get() == 0xc3 && g_len == 1 && g_buf[0] == 0);
+	CHECK(netinfo_link("\1\200\300\250\100\2"));
+	ether(60, 0, "192.168.64.7");
+	g_to_card(g_frame, 60);
+	CHECK(rd(4) == 0);
+	ether(60, 0, "192.168.64.2");
+	g_to_card(g_frame, 60);
+	ether(61, 1, "255.255.255.255");
+	g_to_card(g_frame, 61);
+	ether(62, 0, 0);
+	g_to_card(g_frame, 62);
+	CHECK(rd(4) == 3);
+	wr(4, 1);				/* the soft reset leaves it alone */
+	CHECK(rd(4) == 3);
+	ether(60, 0, "192.168.64.2");
+	CHECK(polled(60));
+	ether(61, 1, "255.255.255.255");
+	CHECK(polled(61));
+	ether(62, 0, 0);
+	CHECK(polled(62));
+	/* a full queue loses the newest; round its end several times */
+	for(n = 0; n < 5; n++) {
+		for(i = 0; i < 100; i++) {
+			ether(1000 + i, 0, "192.168.64.2");
+			g_to_card(g_frame, 1000 + i);
+		}
+		CHECK(rd(4) == 17);
+		for(i = 0; i < 17; i++) {
+			ether(1000 + i, 0, "192.168.64.2");
+			CHECK(polled(1000 + i));
+		}
+		CHECK(rd(4) == 0);
+	}
+	for(i = 0; i < 400; i++) {
+		g_to_card(g_frame, 42);		/* cut short: no IP */
+		ether(42, 0, 0);
+		g_to_card(g_frame, 42);
+	}
+	CHECK(rd(4) == 255);
+	CHECK(command1(0x40, 0x80) == 0);	/* once more: a new start */
+	CHECK(rd(4) == 0 && netinfo_link("\1\200\0\0\0\0"));
+	/* no room for a frame: LINK_POLL waits, nothing is lost */
+	ether(1514, 0, "192.168.64.2");
+	g_to_card(g_frame, 1514);
+	for(i = 0; i < 2200; i++) {
+		frame(0, 0, 0);
+	}
+	frame(0x44, 0, 0);
+	for(i = 0; i < 2200 && is_ping(); i++) {
+	}
+	CHECK(i == 2200);
+	CHECK(get() == 0xc4 && g_len == 1514 && !memcmp(g_buf, g_frame, 1514));
+
+	/* not polled: $96 events, also more than the FIFO holds */
+	CHECK(command1(0x40, 0) == 0);
+	CHECK(netinfo_link("\1\0\0\0\0\0"));
+	for(i = 0; i < 11; i++) {
+		ether(1500 + i, 0, "192.168.64.2");
+		g_to_card(g_frame, 1500 + i);
+	}
+	CHECK(rd(4) == 0 && polled(0) == 0);	/* that was an event */
+	for(i = 1; i < 11; i++) {
+		n = get();
+		if(n == 0xc4) {			/* LINK_POLL: always empty */
+			CHECK(g_len == 0);
+			n = get();
+		}
+		ether(1500 + i, 0, "192.168.64.2");
+		CHECK(n == 0x96 && g_len == 1500 + i &&
+				!memcmp(g_buf, g_frame, (size_t)g_len));
+	}
+	CHECK(rd(1) == IDLE);
+	frame(0x42, 0, 0);
+	CHECK(get() == 0xc2 && g_len == 1 && g_buf[0] == 0);
+	g_to_card(g_frame, 60);
+	CHECK(rd(1) == IDLE && netinfo_link("\0\0\0\0\0\0"));
+
+	/* NAT: bare IP packets, other addresses, checksums right again */
+	g_sent_n = 0;
+	CHECK(command1(0x40, 0x81) == 0);
+	CHECK(g_sent_n == 1 && g_sent[13] == 6);	/* here I am */
+	for(i = 0; i < 40; i++) {
+		int	tcp = i & 1;
+
+		n = 60 + i * 7;
+		ether(n + 14, 0, 0);
+		memcpy(p, g_frame + 14, (size_t)n);
+		p[0] = 0x45;
+		p[2] = (byte)(n >> 8);
+		p[3] = (byte)n;
+		p[6] = p[7] = 0;
+		p[9] = tcp ? 6 : 17;
+		memcpy(p + 12, "\300\250\52\2\300\250\52\1", 8);
+		if(i & 2) {
+			memcpy(p + 16, "\10\10\4\4", 4);
+		}
+		CHECK(checksums(p, n, 1));
+		frame(0x41, p, n + (i & 3));		/* and an odd end */
+		CHECK(g_sent_len == n + 14 && g_sent[12] == 8 && !g_sent[13] &&
+				!memcmp(g_sent + 6, mac, 6));
+		CHECK(!memcmp(g_sent + 26, "\300\250\100\374", 4));
+		CHECK(!memcmp(g_sent + 30, (i & 2) ? "\10\10\4\4" :
+						"\300\250\100\1", 4));
+		CHECK(checksums(g_sent + 14, n, 0));
+		/* and back the same way: addresses swapped, with padding */
+		memcpy(g_frame, g_sent, sizeof(g_frame));
+		memcpy(g_frame + 26, g_sent + 30, 4);
+		memcpy(g_frame + 30, g_sent + 26, 4);
+		g_to_card(g_frame, n + 14 + (i & 3));
+		CHECK(rd(4) == 1);
+		frame(0x44, 0, 0);
+		CHECK(get() == 0xc4 && g_len == n && checksums(g_buf, n, 0));
+		CHECK(!memcmp(g_buf + 12, p + 16, 4) &&
+				!memcmp(g_buf + 16, p + 12, 4) &&
+				!memcmp(g_buf + 20, g_sent + 34, 6));
+	}
+	/* a later part of a packet has no checksum of its own there */
+	p[7] = 10;
+	p[10] = p[11] = 0;
+	frame(0x41, p, n);
+	CHECK(!memcmp(g_sent + 34, p + 20, (size_t)n - 20));
+	/* somebody asks who has the address; ARP does not reach the Apple */
+	ether(42, 1, 0);
+	g_frame[21] = 1;
+	memcpy(g_frame + 38, "\300\250\100\374", 4);
+	g_sent_n = 0;
+	g_to_card(g_frame, 42);
+	CHECK(g_sent_n == 0 && rd(4) == 0 && g_sent_n == 1 && polled(0));
+	CHECK(g_sent_n == 1 && g_sent[13] == 6 && g_sent[21] == 2 &&
+			!memcmp(g_sent + 22, mac, 6) &&
+			!memcmp(g_sent + 28, "\300\250\100\374", 4));
+	g_card->reset();			/* the slot's reset ends it */
+	CHECK(netinfo_link("\0\0\0\0\0\0"));
+}
+
 static void
 http(int sock, int flags, const char *method, const char *url,
 				const char *hdrs, const void *body, int body_len)
@@ -852,6 +1151,317 @@ test_retain(void)
 	CHECK(json(1, "s") == 13);
 	wr(4, 1);
 	CHECK(json(0, "current.temp") == 13);	/* a reset forgets it */
+}
+
+/* ---- byte streams ---- */
+
+static byte	g_stream_got[300000];
+static int	g_stream_n;
+
+/* STREAM_OPEN; offset -1 = without one, wire -1 = without one */
+static void
+stream_ask(const char *scheme, int port, const char *path, int offset, int wire)
+{
+	byte	b[300];
+	int	n;
+
+	n = 1 + snprintf((char *)b + 1, 256, "%s127.0.0.1:%d%s", scheme, port,
+									path);
+	b[0] = (byte)(n - 1);
+	if(offset >= 0) {
+		b[n++] = (byte)offset;
+		b[n++] = (byte)(offset >> 8);
+		b[n++] = (byte)(offset >> 16);
+		b[n++] = 0;
+		if(wire >= 0) {
+			b[n++] = (byte)wire;
+		}
+	}
+	frame(0x70, b, n);
+}
+
+static int
+stream_open(const char *path, int offset, int wire)
+{
+	stream_ask("http://", g_http_port, path, offset, wire);
+	return (get_wait() == 0xf0 && g_len == 2 && !g_buf[0]) ? g_buf[1] : -1;
+}
+
+static int
+stream_seek(int offset)
+{
+	byte	b[5] = { 0 };
+
+	b[1] = (byte)offset;
+	b[2] = (byte)(offset >> 8);
+	b[3] = (byte)(offset >> 16);
+	frame(0x74, b, 5);
+	return (get_wait() == 0xf4 && g_len == 2 && !g_buf[0]) ? g_buf[1] : -1;
+}
+
+static int
+stream_read(int handle, int max)	/* the length, or -the code */
+{
+	byte	b[3];
+
+	b[0] = (byte)handle;
+	b[1] = (byte)max;
+	b[2] = (byte)(max >> 8);
+	frame(0x71, b, 3);
+	if(get() != 0xf1 || g_len < 6 || g_buf[0] != handle ||
+				g_len != 6 + g_buf[4] + g_buf[5] * 256) {
+		return -100;
+	}
+	return g_buf[1] ? -g_buf[1] : g_len - 6;
+}
+
+static int
+stream_one(int op, int handle)		/* STREAM_CLOSE, STREAM_STAT */
+{
+	byte	b = (byte)handle;
+
+	frame(op, &b, 1);
+	return (get() == (op | 0x80) && g_len == ((op == 0x73) ? 12 : 2) &&
+				g_buf[0] == handle) ? g_buf[1] : -1;
+}
+
+static int
+stream_wait(int state, unsigned buffered)	/* until STREAM_STAT says so */
+{
+	int	i;
+
+	for(i = 0; i < 2000; i++) {
+		if(stream_one(0x73, 0) == 0 && g_buf[2] == state &&
+					get32(g_buf + 4) == buffered) {
+			return 1;
+		}
+		SLEEP_MS(5);
+	}
+	printf("stream: state %d, %u bytes\n", g_buf[2], get32(g_buf + 4));
+	return 0;
+}
+
+/* Reads to the end; the number of bytes, into g_stream_got */
+static int
+stream_all(int handle, int max)
+{
+	int	i, n, end, empty = 0;
+
+	g_stream_n = 0;
+	for(i = 0; i < 100000 && empty < 4000; i++) {
+		n = stream_read(handle, max);
+		if(n < 0) {
+			return n;
+		}
+		end = g_buf[2] & 2;
+		if(n > max || n > 4096 || !!end == (g_buf[2] & 1) ||
+			g_stream_n + n > (int)sizeof(g_stream_got)) {
+			/* the last bytes after the source has ended have
+			 * neither flag */
+			if(end || (g_buf[2] & 1) || n > max || n > 4096) {
+				return -200;
+			}
+		}
+		memcpy(g_stream_got + g_stream_n, g_buf + 6, (size_t)n);
+		g_stream_n += n;
+		if(end) {
+			return g_stream_n;
+		}
+		if(!n) {
+			empty++;
+			SLEEP_MS(5);
+		}
+	}
+	return -300;
+}
+
+static int
+big(int i)
+{
+	return (i * 7 + i / 256) & 255;
+}
+
+static int
+stream_is_big(int from, int raw)	/* what the server has from there on */
+{
+	int	i, c;
+
+	for(i = 0; i < g_stream_n; i++) {
+		c = big(from + i);
+		if(g_stream_got[i] != ((c || raw) ? c : 1)) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static void
+test_streams(int talk_port)
+{
+	int	i, n, l, r;
+
+	/* none open; a wrong length */
+	CHECK(stream_read(0, 10) == -18 && stream_read(2, 10) == -18);
+	CHECK(stream_read(1, 10) == -18);
+	CHECK(stream_one(0x72, 0) == 18 && stream_one(0x73, 0) == 18);
+	CHECK(stream_seek(5) == 18);
+	frame(0x70, "\5http", 5);
+	CHECK(error_code() == 10);
+	frame(0x71, "\0\1", 2);
+	CHECK(error_code() == 10);
+	/* a small one, whole */
+	CHECK(stream_open("/hello", 0, 4) == 0);
+	CHECK(stream_all(0, 64) == 11 &&
+				!memcmp(g_stream_got, "Hello, IIgs", 11));
+	CHECK(stream_read(0, 64) == 0 && g_buf[2] == 2);
+	CHECK(stream_one(0x73, 0) == 0 && g_buf[2] == 3 &&
+			get32(g_buf + 4) == 0 && get32(g_buf + 8) == 11);
+	CHECK(stream_open("/hello", 0, 4) == 15);	/* must be closed */
+	wr(0xd, 8);
+	CHECK(rd(0xf) == 0x80);			/* the card's state */
+	CHECK(stream_one(0x72, 0) == 0 && stream_one(0x72, 0) == 18);
+	CHECK(rd(0xf) == 0);
+	/* the ring fills up and the server waits; other commands go on */
+	CHECK(stream_open("/range/300000", 0, 4) == 0);
+	CHECK(stream_wait(2, 32768) && g_buf[3] == 255);
+	SLEEP_MS(50);
+	CHECK(stream_wait(2, 32768));
+	CHECK(stream_read(0, 0) == 0 && g_buf[2] == 1 && g_buf[3] == 255);
+	frame(0, 0, 0);
+	CHECK(is_ping());
+	CHECK(stream_read(0, 65535) == 4096);
+	CHECK(!memcmp(g_buf + 6, "\0\7\16", 3));
+	CHECK(stream_one(0x73, 0) == 0 && get32(g_buf + 8) == 4096);
+	/* another place, then the rest */
+	CHECK(stream_seek(100001) == 0);
+	CHECK(stream_all(0, 1000) == 199999 && stream_is_big(100001, 1));
+	CHECK(stream_seek(299999) == 0 && stream_all(0, 9) == 1 &&
+						stream_is_big(299999, 1));
+	CHECK(stream_seek(0) == 0 && stream_all(0, 4096) == 300000 &&
+						stream_is_big(0, 1));
+	CHECK(stream_seek(300000) == 4);	/* behind the end */
+	CHECK(stream_one(0x73, 0) == 0 && g_buf[2] == 4);
+	/* after that failure a new one may be opened */
+	CHECK(stream_open("/range/300000", 250000, -1) == 0);
+	CHECK(stream_all(0, 4096) == 50000 && stream_is_big(250000, 0));
+	CHECK(stream_one(0x72, 0) == 0);
+	CHECK(stream_open("/hello", -1, -1) == 0 && stream_all(0, 5) == 11);
+	CHECK(stream_one(0x72, 0) == 0);
+	/* what can't be opened leaves nothing open */
+	CHECK(stream_open("/nothing", 0, 4) == 4);
+	CHECK(stream_open("/big/100", 50, 4) == 11);	/* no ranges */
+	CHECK(stream_open("/type/audio/mpeg", 0, 4) == 11);
+	CHECK(stream_open("/type/Audio/AACP;x=1", 0, 4) == 11);
+	CHECK(stream_open("/hop/4", 0, 4) == 4);
+	CHECK(stream_open("/to-file", 0, 4) != 0);
+	stream_ask("http://", g_closed_port, "/", 0, 4);
+	CHECK(get_wait() == 0xf0 && g_buf[1] == 4);
+	stream_ask("ftp://", g_http_port, "/", 0, 4);
+	CHECK(get() == 0xf0 && g_buf[0] == 0 && g_buf[1] == 11);
+	stream_ask("file://", g_http_port, "/etc/hosts", 0, 4);
+	CHECK(get() == 0xf0 && g_buf[1] == 11);
+	stream_ask("tool://226?base=", 1, "", -1, -1);
+	CHECK(get() == 0xf0 && g_buf[0] == 1 && g_buf[1] == 11);
+	CHECK(stream_one(0x73, 0) == 18);
+	CHECK(stream_open("/type/audio/basic", 0, 4) == 0);
+	CHECK(stream_all(0, 99) == 5 && stream_one(0x72, 0) == 0);
+	/* redirects, chunks, the end is the close, a body cut short */
+	CHECK(stream_open("/hop/2", 0, 4) == 0 && stream_all(0, 99) == 11);
+	stream_one(0x72, 0);
+	CHECK(stream_open("/chunked", 0, 4) == 0);
+	CHECK(stream_all(0, 99) == 13 &&
+				!memcmp(g_stream_got, "one two three", 13));
+	stream_one(0x72, 0);
+	CHECK(stream_open("/until-close", 0, 4) == 0);
+	CHECK(stream_all(0, 99) == 20 && stream_one(0x72, 0) == 0);
+	CHECK(stream_open("/cut", 0, 4) == 0 && stream_all(0, 99) == 9);
+	CHECK(stream_one(0x73, 0) == 0 && g_buf[2] == 4);
+	stream_one(0x72, 0);
+	/* closed and asked again while the server still thinks */
+	stream_ask("http://", g_http_port, "/slow", 0, 4);
+	CHECK(stream_one(0x73, 0) == 0 && g_buf[2] == 1);
+	CHECK(stream_read(0, 9) == 0 && g_buf[2] == 5);
+	CHECK(stream_seek(0) == 15);
+	CHECK(stream_one(0x72, 0) == 0);
+	CHECK(stream_open("/hello", 0, 4) == 0 && stream_all(0, 99) == 11);
+	stream_one(0x72, 0);
+	/* stereo made mono: 8 KB left, 8 KB right, the mean of each pair */
+	CHECK(stream_open("/range/60000", 0, 12) == 0);
+	n = stream_all(0, 3000);
+	for(i = 0; i < n; i++) {
+		l = big(i / 8192 * 16384 + i % 8192);
+		r = i / 8192 * 16384 + i % 8192 + 8192;
+		r = (r < 60000) ? big(r) : l;
+		if(g_stream_got[i] != (l + r) / 2) {
+			break;
+		}
+	}
+	/* 60000 is 3 blocks and 10848 bytes: 2656 pairs, 5536 without right */
+	CHECK(n == 3 * 8192 + 8192 && i == n);
+	CHECK(stream_seek(8192 + 100) == 0 && stream_all(0, 4096) == 3 * 8192);
+	CHECK(g_stream_got[1] == (big(16385) + big(24577)) / 2);
+	stream_one(0x72, 0);
+	/* a plain connection: the server talks first */
+	stream_ask("tcp://", talk_port, "", 0, 4);
+	CHECK(get_wait() == 0xf0 && g_buf[0] == 0 && g_buf[1] == 0);
+	CHECK(stream_wait(2, 32768));
+	CHECK(stream_seek(5) == 11);
+	CHECK(stream_all(0, 4096) == 100000 && stream_is_big(0, 1));
+	stream_one(0x72, 0);
+	stream_ask("tcp://", g_closed_port, "", -1, -1);
+	CHECK(get_wait() == 0xf0 && g_buf[1] == 4);
+	frame(0x70, "\17tcp://127.0.0.1", 16);
+	CHECK(get() == 0xf0 && g_buf[1] == 10);
+
+	/* the retained document, while a stream is open */
+	CHECK(stream_open("/range/300000", 0, 4) == 0);
+	http(1, 4, "GET", "/json/30000", "", 0, 0);
+	CHECK(get_wait() == 0x95);
+	CHECK(stream_one(0x73, 2) == 0 && g_buf[2] == 2 && g_buf[3] == 255 &&
+						get32(g_buf + 4) == 30000);
+	CHECK(stream_read(2, 10) == 10 && !memcmp(g_buf + 6, "{\"s\":\"", 6) &&
+							g_buf[2] == 1);
+	CHECK(stream_all(2, 4096) == 29990);
+	CHECK(stream_read(2, 10) == 0 && g_buf[2] == 2);
+	CHECK(json(1, "s") == 0 && g_body_len == 30000 - 8);
+	CHECK(stream_one(0x72, 2) == 0 && stream_read(2, 1) == -18);
+	CHECK(json(1, "s") == 0);
+	http(1, 4, "GET", "/hello", "", 0, 0);
+	CHECK(get_wait() == 0x95 && stream_all(2, 5) == 11);
+	http(1, 4, "GET", "/slow", "", 0, 0);
+	CHECK(stream_read(2, 5) == -18);	/* the old one is gone */
+	CHECK(get_wait() == 0x95 && stream_all(2, 5) == 4);
+	CHECK(stream_all(0, 4096) == 300000 && stream_is_big(0, 1));
+	stream_one(0x72, 0);
+	/* a large answer finds room although a fast server fills the FIFO */
+	CHECK(stream_open("/range/300000", 0, 4) == 0);
+	CHECK(stream_wait(2, 32768));
+	http(0, 1, "GET", "/big/2500000", "", 0, 0);
+	for(i = 0; i < 1000 && !rd(7); i++) {
+		SLEEP_MS(5);
+	}
+	SLEEP_MS(50);
+	rd(1);
+	frame(0x71, "\0\0\20", 3);
+	for(i = 0; i < 40 && get_wait() == 0x91; i++) {
+	}
+	CHECK(i > 0 && i < 20 && g_len == 6 + 4096);
+	wr(4, 1);				/* the reset ends both */
+	CHECK(stream_one(0x73, 0) == 18 && stream_one(0x73, 2) == 18);
+	for(i = 0; i < 40; i++) {
+		stream_ask("http://", g_http_port, (i & 1) ? "/slow" :
+						"/range/300000", 0, i & 12);
+		SLEEP_MS(i % 5);
+		if(i % 3 == 0) {
+			wr(4, 1);
+		} else {
+			frame(0x72, "", 1);
+			if(get() == 0xf0) {	/* the open's came first */
+				CHECK(get() == 0xf2);
+			}
+		}
+		CHECK(stream_one(0x73, 0) == 18 && rd(1) == IDLE);
+	}
 }
 
 static void
@@ -1572,6 +2182,7 @@ main(int argc, char **argv)
 	test_frames();
 	test_commands();
 	test_json();
+	test_link();
 	if(argc >= 5) {
 		g_http_port = atoi(argv[1]);
 		g_tcp_port = atoi(argv[2]);
@@ -1585,9 +2196,14 @@ main(int argc, char **argv)
 			test_tools();
 			test_break();
 			wr(4, 1);
+			if(argc >= 6) {
+				test_streams(atoi(argv[5]));
+				wr(4, 1);
+			}
 			test_volumes();
 			/* one under way for the end of the program */
 			mount_set(1, disk("slow/raw.po"));
+			stream_open("/range/300000", 0, 4);
 		}
 	} else {
 		cogs_attach(0);
