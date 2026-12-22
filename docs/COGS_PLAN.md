@@ -5,7 +5,7 @@ does the network work itself: Wi-Fi, TCP, TLS, HTTPS, JSON. The IIgs talks to it
 a disk drive whose disk images come from a web server, and it plays music and radio streams.
 
 Written 2026-12-22 from the CoGS Technical Reference (firmware 1.53, revision 50, https://a2cogs.com/docs/techref.md).
-Phases 0 and 1 are done (sections 8 and 9). Chapter numbers below are those of the Technical Reference.
+Phases 0 to 2 are done (sections 8 to 10). Chapter numbers below are those of the Technical Reference.
 
 ## 1. What is published, and what is not
 
@@ -149,3 +149,46 @@ registers (407 checks). `EMUBUDDY_COGS_LOG=1` prints every frame.
 - A boot program sends two PINGs with `sta DATA,x` while a reply is waiting: both replies arrive whole at 1, 2.8, 8 and
   128 MHz, so the byte the store reads does go back.
 - Not tried: the classic desk accessory (it lives in the card's own ROM) and a real IIgs with the same programs.
+
+The CI passed on Windows and both Linux versions (run 51023835227). The Mac job was given no machine by GitHub again
+("capacity constraints").
+
+## 10. Results of phase 2 (2026-12-22)
+
+`cogs_net.c` is the network, `cogs_json.c` the lookup for JSON_GET. Every connection, web request and name lookup has a
+thread of its own; the emulator never waits for one. `tests/run_cogs.py` starts a web, a WebSocket, a TCP and a TLS
+server on this computer and runs `test_cogs` against them (694 checks; also clean under the address and thread
+sanitizers).
+
+**What works:** HTTP and HTTPS with all flags, JSON_GET, RESOLVE, TCP_PING, sockets plain, with TLS and as WebSocket,
+TLS_INFO, and the Wi-Fi commands, which show one network, "EmuBuddy", that is always joined.
+
+**Choices**
+
+- PING now reports `$3F`: network, TLS, HTTP, hash, random, JSON. Bit 7, the network tools, stays off, because
+  ICMP_PING and TRACEROUTE answer "unsupported". Without libcurl everything is as in phase 1.
+- Every network name and password is accepted, none is stored, and the log leaves them out.
+- The card shows 192.168.64.3, an address of EmuBuddy's own network (`net_slirp.c`). Its connections are those of the
+  computer, so 127.0.0.1 is the computer itself.
+- Only `http://` and `https://` addresses, also after a redirect. libcurl could otherwise read the computer's files.
+- What the FIFO has no room for is held in the computer's memory. Above 256 KB the server is made to wait; nothing is
+  dropped. Without STREAM a body is awaited whole, up to 1 MB, then it is passed on as it comes.
+- A server that sends nothing for 60 seconds ends the request with code 3 (tested with the limit set to 2 seconds). An
+  IIgs that takes its time to read is no silence. A connection may take 15 seconds.
+- In web requests the card calls itself `EmuBuddy/<version>`, without the word CoGS.
+- With HDRECHO the status line and the empty line are included, and `total_len` counts them. The Technical Reference
+  leaves that open.
+- SEND_ACK waits while more than 64 KB are still to be sent.
+- CLOSE for a socket that is not open gives the ERROR event with code 8, except when the server's own CLOSED is still
+  unread: then there is only that one.
+- On Windows TLS_INFO has no version, cipher or name: Windows' TLS does not tell libcurl.
+
+**In the IIgs** (headless, on copies)
+
+- The SDK's Catalog, Socket and Weather examples work at 2.8, 16 and 128 MHz, with real servers.
+- The CoGS control panel in GS/OS: link up, Scan, Join, Test Connection (page status, TLS version, certificate), and in
+  Net Tools Lookup, Ping (by TCP), Port and My IP. Trace says "unsupported".
+- The SDK gives up after a number of looks at STATUS, not after a time. At high speeds a very slow server can therefore
+  be too late for a program, as on an accelerated IIgs.
+- Not tried: the Windows build (it compiles; the CI will run its test), a WebSocket or Game Room server on the
+  internet, and programs other than these.

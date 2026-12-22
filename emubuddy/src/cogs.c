@@ -9,14 +9,15 @@
  *	opcode, length low, length high, payload
  * A reply has the opcode with bit 7 set. $90-$9F are events.
  *
- * This is phase 1: registers, FIFOs, frames and the commands that need no
- * network. All of it runs in the emulator's thread. The frame parser runs
- * when the Apple writes a byte or looks at STATUS or the byte count, never
- * inside a read of DATA: a store with an index register reads DATA first,
- * and that byte must go back before anything else happens (cogs_io_write).
+ * Here are the registers, FIFOs, frames and commands, all in the emulator's
+ * thread. The network is in cogs_net.c, with threads of its own. Commands are
+ * carried out and events of the network fetched when the Apple writes a byte
+ * or looks at STATUS, BULK or the byte count (card_work), never inside a read
+ * of DATA: a store with an index register reads DATA first, and that byte
+ * must go back before anything else happens (cogs_io_write).
  *
- * This file knows nothing of the emulator but slotcard.h and
- * cfg_file_update_ptr(), so that tests/test_cogs.c can use it alone. */
+ * These files know nothing of the emulator but slotcard.h and
+ * cfg_file_update_ptr(), so that tests/test_cogs.c can use them alone. */
 
 #ifdef _WIN32
 # define _CRT_RAND_S			/* rand_s(), before stdlib.h */
@@ -27,6 +28,7 @@
 #include <time.h>
 #include "slotcard.h"
 #include "cogs.h"
+#include "cogs_net.h"
 
 typedef unsigned char		byte;
 typedef unsigned int		word32;
@@ -42,14 +44,17 @@ char	*g_cogs_cardcfg = "";
 #define COGS_PROTO	0x05	/* the register map and protocol version */
 #define COGS_FW_MAJOR	1	/* the firmware whose documents this follows */
 #define COGS_FW_MINOR	53
-/* What works here, for PING: hash and random. A bit is added when its
- * commands are. */
-#define COGS_CAPS	(0x08 | 0x10)
+/* What works here, for PING: hash and random always; with a network also
+ * sockets, TLS, HTTP and JSON. Bit 7, the network tools, stays off: it
+ * promises ICMP_PING and TRACEROUTE as well. */
+#define CAPS_ALWAYS	(0x08 | 0x10)
+#define CAPS_NET	(0x01 | 0x02 | 0x04 | 0x20)
 
 #define TX_SIZE		4096	/* Apple to card */
 #define RX_SIZE		16384	/* card to Apple */
 #define MAX_PAYLOAD	2048	/* of a command */
-#define REPLY_ROOM	512	/* no reply so far is longer */
+#define REPLY_ROOM	512	/* no reply is longer, but JSON_GET's */
+#define JSON_CHUNK	1024
 #define PREFS_MAX	32
 #define CARDCFG_LEN	22
 
@@ -58,22 +63,23 @@ char	*g_cogs_cardcfg = "";
 #define CTL_FLUSH_RX	0x04
 #define CTL_FLUSH_TX	0x08
 
-/* Error codes, appendix A */
-#define E_SOCKET_STATE	8
-#define E_BAD_FRAME	10
-#define E_UNSUPPORTED	11
+#define NO_SOCKET	0xff	/* in an ERROR event */
 
 #define ONE_CYCLE	(1ULL << 16)	/* 1 MHz cycle in dfcyc units */
 
 static int	g_slot;			/* where the card is now */
 static int	g_log;			/* EMUBUDDY_COGS_LOG: print the frames */
 static time_t	g_power_on;
+static int	g_net;			/* this computer has libcurl */
+static byte	*g_json;		/* a value for JSON_GET, going out */
+static int	g_json_len, g_json_pos;
 
 /* The FIFOs. The counters only go up; the difference is what is queued. */
 static byte	g_tx[TX_SIZE], g_rx[RX_SIZE];
 static word32	g_tx_rd, g_tx_wr, g_rx_rd, g_rx_wr;
 static word32	g_rx_error_end;		/* g_rx_wr after the last ERROR event */
 static int	g_rx_error;		/* that event has not been read yet */
+static word32	g_closed_end[COGS_SOCKETS];	/* after the CLOSED event */
 
 static byte	g_rxhi, g_cda, g_sync;
 static int	g_wide_reg;		/* 0xb or 0xc: where the last byte was popped */
@@ -101,7 +107,14 @@ rx_pop(void)
 static void
 rx_flush(void)
 {
+	int	i;
+
 	g_rx_rd = g_rx_wr;
+	for(i = 0; i < COGS_SOCKETS; i++) {
+		g_closed_end[i] = g_rx_wr;
+	}
+	free(g_json);
+	g_json = 0;
 	g_rx_error = 0;
 	g_wide_reg = 0;
 	g_popped = 0;
@@ -129,6 +142,9 @@ log_frame(const char *dir, int op, const byte *p, int n)
 		return;
 	}
 	printf("cogs: %s %02x len %d:", dir, op, n);
+	if(op == 0x03 || op == 0x04) {		/* a Wi-Fi password */
+		n = 0;
+	}
 	for(i = 0; i < n && i < 40; i++) {
 		printf(" %02x", p[i]);
 	}
@@ -151,20 +167,27 @@ send_frame(int op, const byte *p, int n)
 	}
 }
 
-/* The ERROR event for a command that can't be accepted */
+/* The ERROR event, for a command that can't be accepted (NO_SOCKET) or for a
+ * web request that failed */
 static void
-send_error(int code, const char *msg)
+send_error(int sock, int code, const char *msg)
 {
 	byte	buf[3 + 64];
 	int	n = (int)strlen(msg);
 
-	buf[0] = 0xff;			/* no socket */
+	buf[0] = (byte)sock;
 	buf[1] = (byte)code;
 	buf[2] = (byte)n;
 	memcpy(buf + 3, msg, n);
 	send_frame(0x93, buf, 3 + n);
 	g_rx_error_end = g_rx_wr;
 	g_rx_error = 1;
+}
+
+static void
+bad_frame(void)
+{
+	send_error(NO_SOCKET, E_BAD_FRAME, "bad length");
 }
 
 /* ---- helpers ---- */
@@ -178,12 +201,21 @@ put32(byte *p, word32 v)
 	p[3] = (byte)(v >> 24);
 }
 
-/* Link state for STATUS, NETINFO and the STATUS register: 0 down, 2 up. Down
- * until there are network commands (phase 2). */
+/* The card has no radio: it is always joined to one network, the computer's
+ * own, which it calls EmuBuddy. The addresses are those that the Uthernet II
+ * and Marinetti see too (net_slirp.c); the card's is one of its own there. */
+#define NET_NAME	"EmuBuddy"
+#define NET_RSSI	0xd8		/* -40 dBm */
+static const byte g_net_ip[4] = { 192, 168, 64, 3 };
+static const byte g_net_mask[4] = { 255, 255, 255, 0 };
+static const byte g_net_gate[4] = { 192, 168, 64, 1 };	/* and DNS */
+static const byte g_net_mac[6] = { 0x02, 'E', 'B', 0, 0, 3 };
+
+/* Link state for STATUS, NETINFO and the STATUS register: 0 down, 2 up */
 static int
 link_state(void)
 {
-	return 0;
+	return g_net ? 2 : 0;
 }
 
 static int
@@ -224,8 +256,8 @@ store_hex(char **setting, const byte *p, int n)
 	cfg_file_update_ptr(setting, buf, 1);
 }
 
-static void
-random_bytes(byte *p, int n)
+void
+cogs_random(byte *p, int n)
 {
 #if defined(_WIN32)
 	unsigned int	v;
@@ -342,6 +374,104 @@ takes_no_payload(int op)
 	return 0;
 }
 
+/* HTTP: socket, flags, then the method and address with a length of one byte
+ * and the header lines and body with a length of two */
+static void
+http_command(const byte *p, int n)
+{
+	Cogs_http	h;
+	int	at = 2, code;
+
+	memset(&h, 0, sizeof(h));
+	if(n < 8 || p[0] >= COGS_SOCKETS) {
+		bad_frame();
+		return;
+	}
+	h.sock = p[0];
+	h.flags = p[1];
+	h.method_len = p[at++];
+	h.method = p + at;
+	at += h.method_len;
+	if(at < n) {
+		h.url_len = p[at++];
+		h.url = p + at;
+		at += h.url_len;
+	}
+	if(at + 2 <= n) {
+		h.hdrs_len = p[at] | (p[at + 1] << 8);
+		at += 2;
+		h.hdrs = p + at;
+		at += h.hdrs_len;
+	}
+	if(at + 2 <= n) {
+		h.body_len = p[at] | (p[at + 1] << 8);
+		at += 2;
+		h.body = p + at;
+		at += h.body_len;
+	}
+	if(at != n || !h.body || !h.method_len || !h.url_len) {
+		bad_frame();
+		return;
+	}
+	code = cogs_net_http(&h);
+	if(code == E_SOCKET_STATE) {
+		send_error(NO_SOCKET, code, "socket in use");
+	} else if(code) {
+		send_error(h.sock, code, cogs_error_text(code));
+	}
+}
+
+/* JSON_GET. The value may be longer than the FIFO: json_work() sends it. */
+static void
+json_command(int sock, const byte *path, int n)
+{
+	const byte	*doc;
+	byte	r[3];
+	int	len;
+
+	doc = cogs_net_retained(sock, &len);
+	if(doc && cogs_json_find(doc, len, path, n, &g_json, &g_json_len)) {
+		g_json_pos = 0;
+		return;
+	}
+	r[0] = doc ? E_JSON_NOPATH : E_NO_RETAINED;
+	r[1] = r[2] = 0;
+	send_frame(0xb2, r, 3);
+}
+
+/* Sends what there is room for. 0 = there is more to come */
+static int
+json_work(void)
+{
+	byte	buf[3 + JSON_CHUNK];
+	int	n;
+
+	while(g_json) {
+		if(RX_SIZE - rx_count() < 3 + sizeof(buf)) {
+			return 0;
+		}
+		n = g_json_len - g_json_pos;
+		if(n > JSON_CHUNK) {
+			n = JSON_CHUNK;		/* not inside a character */
+			while(n > JSON_CHUNK - 4 &&
+				(g_json[g_json_pos + n] & 0xc0) == 0x80) {
+				n--;
+			}
+		}
+		buf[0] = 0;
+		buf[1] = (byte)g_json_len;
+		buf[2] = (byte)(g_json_len >> 8);
+		memcpy(buf + 3, g_json + g_json_pos, n);
+		send_frame(0xb2, buf, 3 + n);
+		g_json_pos += n;
+		if(g_json_pos >= g_json_len) {
+			free(g_json);
+			g_json = 0;
+		}
+	}
+	return 1;
+}
+
 static void
 command(int op, const byte *p, int n)
 {
@@ -352,7 +482,7 @@ command(int op, const byte *p, int n)
 	log_frame("<-", op, p, n);
 	memset(r, 0, sizeof(r));
 	if(takes_no_payload(op) && n != 0) {
-		send_error(E_BAD_FRAME, "bad length");
+		bad_frame();
 		return;
 	}
 	switch(op) {
@@ -360,11 +490,16 @@ command(int op, const byte *p, int n)
 		r[0] = COGS_FW_MAJOR;
 		r[1] = COGS_FW_MINOR;
 		r[2] = COGS_PROTO;
-		r[3] = COGS_CAPS;
+		r[3] = CAPS_ALWAYS | (g_net ? CAPS_NET : 0);
 		len = 4;
 		break;
 	case 0x01:	/* STATUS */
 		r[0] = (byte)link_state();
+		if(g_net) {
+			memcpy(r + 1, g_net_ip, 4);
+			r[5] = NET_RSSI;
+		}
+		r[8] = (byte)cogs_net_active();
 		r[6] = 256 & 0xff;		/* free memory in KB, 9 temperature */
 		r[7] = 256 >> 8;		/*  in 0.1 C, 11 slot millivolts: */
 		r[9] = 250;			/*  there is no board to measure */
@@ -373,17 +508,25 @@ command(int op, const byte *p, int n)
 		put32(r + 13, now - (word32)g_power_on);
 		len = 17;
 		break;
-	case 0x02:	/* WIFI_SCAN: the computer has the network, no radio here */
-		len = 1;			/* 0 networks */
+	case 0x02:	/* WIFI_SCAN: the one network, open */
+		len = 1;
+		if(g_net) {
+			r[0] = 1;
+			r[1] = NET_RSSI;
+			r[3] = (byte)strlen(NET_NAME);
+			memcpy(r + 4, NET_NAME, strlen(NET_NAME));
+			len = 4 + r[3];
+		}
 		break;
 	case 0x03:	/* WIFI_JOIN */
-	case 0x04:	/* WIFI_SAVE. A name and password are never kept */
-		if(n < 2 || p[0] < 1 || p[0] > 32 || n < 2 + p[0] ||
+	case 0x04:	/* WIFI_SAVE. Every name will do, and a name or password
+			 * is never kept. The Game Room joins without a name. */
+		if(n < 2 || p[0] > 32 || n < 2 + p[0] ||
 				p[1 + p[0]] > 63 || n != 2 + p[0] + p[1 + p[0]]) {
-			send_error(E_BAD_FRAME, "bad length");
+			bad_frame();
 			return;
 		}
-		r[0] = E_UNSUPPORTED;
+		r[0] = g_net ? 0 : E_UNSUPPORTED;
 		len = 1;
 		break;
 	case 0x05:	/* TIME */
@@ -395,7 +538,7 @@ command(int op, const byte *p, int n)
 		break;
 	case 0x07:	/* PREFS_SET */
 		if(n > PREFS_MAX) {
-			send_error(E_BAD_FRAME, "bad length");
+			bad_frame();
 			return;
 		}
 		store_hex(&g_cogs_prefs, p, n);
@@ -403,11 +546,89 @@ command(int op, const byte *p, int n)
 		break;
 	case 0x08:	/* NETINFO: without a link all of it is 0, and no name */
 		r[0] = (byte)link_state();
-		len = 29 + 6;
+		len = 29;
+		if(g_net) {
+			memcpy(r + 1, g_net_ip, 4);
+			memcpy(r + 5, g_net_mask, 4);
+			memcpy(r + 9, g_net_gate, 4);
+			memcpy(r + 13, g_net_gate, 4);
+			memcpy(r + 21, g_net_mac, 6);
+			r[27] = NET_RSSI;
+			r[28] = (byte)strlen(NET_NAME);
+			memcpy(r + 29, NET_NAME, r[28]);
+			len += r[28];
+		}
+		len += 6;		/* the link layer: off (phase 4) */
 		break;
-	case 0x09:	/* TLS_INFO: no TLS session yet, three empty strings */
-		len = 5;
+	case 0x09:	/* TLS_INFO */
+		len = cogs_net_tls_info(r);
 		break;
+	case 0x0b:	/* RESOLVE */
+	case 0x0c:	/* TCP_PING: the port comes first */
+		i = (op == 0x0c) ? 2 : 0;
+		if(n <= i || n - i > 255) {
+			bad_frame();
+			return;
+		}
+		r[0] = (byte)cogs_net_tool(op, i ? p[0] | (p[1] << 8) : 0,
+								p + i, n - i);
+		if(r[0] == 0) {
+			return;			/* the reply comes later */
+		}
+		if(r[0] == E_BUSY) {
+			send_error(NO_SOCKET, E_BUSY, "one at a time");
+			return;
+		}
+		len = i ? 7 : 2;
+		break;
+	case 0x10:	/* CONNECT */
+		if(n < 6 || p[0] >= COGS_SOCKETS || n != 5 + p[4]) {
+			bad_frame();
+			return;
+		}
+		i = cogs_net_connect(p[0], p[1], p[2] | (p[3] << 8), p + 5,
+									p[4]);
+		if(i == E_SOCKET_STATE) {
+			send_error(NO_SOCKET, i, "socket in use");
+		} else if(i) {
+			r[0] = p[0];
+			r[1] = (byte)i;
+			send_frame(0x90, r, 2);
+		}
+		return;
+	case 0x11:	/* SEND */
+		if(n < 2 || p[0] >= COGS_SOCKETS) {
+			bad_frame();
+			return;
+		}
+		i = cogs_net_send(p[0], p + 1, n - 1);
+		if(i == E_SOCKET_STATE) {
+			send_error(NO_SOCKET, i, "socket not open");
+		} else if(i) {
+			r[0] = p[0];
+			r[1] = (byte)i;
+			send_frame(0x9a, r, 2);
+		}
+		return;
+	case 0x12:	/* CLOSE */
+		if(n != 1 || p[0] >= COGS_SOCKETS) {
+			bad_frame();
+			return;
+		}
+		if(cogs_net_close(p[0]) == 0) {
+			r[0] = p[0];
+			send_frame(0x92, r, 2);
+			g_closed_end[p[0]] = g_rx_wr;
+		} else if((int)(g_closed_end[p[0]] - g_rx_rd) <= 0) {
+			send_error(NO_SOCKET, E_SOCKET_STATE,
+							"socket not open");
+		}
+		/* else the server closed it just now, and the Apple finds that
+		 * event. A second one would confuse its next connection. */
+		return;
+	case 0x20:	/* HTTP */
+		http_command(p, n);
+		return;
 	case 0x0a:	/* CARD_INFO: serial number 0, there is no board */
 		put32(r + 9, 150000000);
 		len = 13;
@@ -424,7 +645,7 @@ command(int op, const byte *p, int n)
 		break;
 	case 0x30:	/* HASH */
 		if(n < 3 || p[0] > 1 || (p[1] | (p[2] << 8)) != n - 3) {
-			send_error(E_BAD_FRAME, "bad length");
+			bad_frame();
 			return;
 		}
 		sha256(p + 3, n - 3, r);
@@ -438,14 +659,21 @@ command(int op, const byte *p, int n)
 		break;
 	case 0x31:	/* RANDOM */
 		if(n != 1 || p[0] == 0) {
-			send_error(E_BAD_FRAME, "bad count");
+			send_error(NO_SOCKET, E_BAD_FRAME, "bad count");
 			return;
 		}
-		random_bytes(r, p[0]);
+		cogs_random(r, p[0]);
 		len = p[0];
 		break;
+	case 0x32:	/* JSON_GET */
+		if(n < 2 || p[0] >= COGS_SOCKETS || n != 2 + p[1]) {
+			bad_frame();
+			return;
+		}
+		json_command(p[0], p + 2, p[1]);
+		return;
 	case 0x34:	/* NONCE_CANCEL: no scan ever runs */
-		send_error(E_SOCKET_STATE, "no scan");
+		send_error(NO_SOCKET, E_SOCKET_STATE, "no scan");
 		return;
 	case 0x41:	/* LINK_FRAME */
 	case 0x6a:	/* SP_SCAN: these two never get an answer */
@@ -482,7 +710,7 @@ command(int op, const byte *p, int n)
 		break;
 	case 0x67:	/* CARDCFG_SET: kept, but the computer has the network */
 		if(n != CARDCFG_LEN) {
-			send_error(E_BAD_FRAME, "bad length");
+			bad_frame();
 			return;
 		}
 		store_hex(&g_cogs_cardcfg, p, n);
@@ -496,7 +724,7 @@ command(int op, const byte *p, int n)
 		len = 1 + CARDCFG_LEN;
 		break;
 	default:
-		send_error(E_UNSUPPORTED, "not in EmuBuddy");
+		send_error(NO_SOCKET, E_UNSUPPORTED, "not in EmuBuddy");
 		return;
 	}
 	send_frame(op | 0x80, r, len);
@@ -511,7 +739,7 @@ run_commands(void)
 	word32	have, len, i;
 	int	op;
 
-	while((have = g_tx_wr - g_tx_rd) != 0 &&
+	while(json_work() && (have = g_tx_wr - g_tx_rd) != 0 &&
 				RX_SIZE - rx_count() >= REPLY_ROOM + 3) {
 		op = tx_peek(0);
 		if(op == 0x76) {		/* PRN_CH: one byte, no length */
@@ -527,7 +755,7 @@ run_commands(void)
 		len = tx_peek(1) | (tx_peek(2) << 8);
 		if(len > MAX_PAYLOAD) {		/* only the header is dropped */
 			g_tx_rd += 3;
-			send_error(E_BAD_FRAME, "too long");
+			send_error(NO_SOCKET, E_BAD_FRAME, "too long");
 			continue;
 		}
 		if(have < 3 + len) {
@@ -539,6 +767,38 @@ run_commands(void)
 		g_tx_rd += 3 + len;
 		command(op, payload, (int)len);
 	}
+}
+
+/* What the network has for the Apple. Room for two replies always stays free,
+ * so that a fast server can't keep the Apple from closing its socket. */
+static void
+net_work(void)
+{
+	byte	buf[COGS_EVENT_MAX];
+	int	op, len;
+
+	while(!g_json && RX_SIZE - rx_count() >=
+				3 + COGS_EVENT_MAX + 2 * (REPLY_ROOM + 3)) {
+		op = cogs_net_event(buf, &len);
+		if(op < 0) {
+			break;
+		}
+		if(op == 0x93) {
+			send_error(buf[0], buf[1], cogs_error_text(buf[1]));
+			continue;
+		}
+		send_frame(op, buf, len);
+		if(op == 0x92) {
+			g_closed_end[buf[0]] = g_rx_wr;
+		}
+	}
+}
+
+static void
+card_work(void)
+{
+	run_commands();
+	net_work();
 }
 
 /* ---- registers ---- */
@@ -578,10 +838,10 @@ cogs_io_read(int reg, unsigned long long dfcyc)
 		g_popped_dfcyc = dfcyc;
 		return rx_pop();
 	case 0x1:	/* STATUS */
-		run_commands();
+		card_work();
 		return cogs_status();
 	case 0x2:	/* RXLO, and RXHI is held for the next read */
-		run_commands();
+		card_work();
 		g_rxhi = (byte)(rx_count() >> 8);
 		return rx_count() & 0xff;
 	case 0x3:
@@ -593,6 +853,7 @@ cogs_io_read(int reg, unsigned long long dfcyc)
 	case 0x6:
 		return COGS_PROTO;
 	case 0x7:	/* BULK */
+		card_work();
 		return (rx_count() >= 512) ? 0xff : 0;
 	case 0x8:	/* CDA */
 		return g_cda;
@@ -635,12 +896,13 @@ cogs_io_write(int reg, unsigned val, unsigned long long dfcyc)
 		if(g_tx_wr - g_tx_rd < TX_SIZE) {
 			g_tx[g_tx_wr++ % TX_SIZE] = (byte)val;
 		}
-		run_commands();
+		card_work();
 		break;
 	case 0x4:	/* CONTROL. The $C800 bits have nothing to switch yet */
 		if(val & CTL_RESET) {
 			val |= CTL_FLUSH_RX | CTL_FLUSH_TX;
 			g_cda = 0;
+			cogs_net_reset();
 		}
 		if(val & CTL_FLUSH_TX) {
 			tx_flush();
@@ -668,6 +930,7 @@ cogs_rom_read(int off, unsigned long long dfcyc)
 static void
 cogs_reset(void)
 {
+	cogs_net_reset();
 	tx_flush();
 	rx_flush();
 	g_cda = 0;
@@ -692,10 +955,13 @@ cogs_attach(int slot)
 		slot_card_set(g_slot, 0);
 	}
 	g_slot = slot;
+	cogs_net_reset();
 	if(slot) {
+		g_net = cogs_net_start();
 		g_log = getenv("EMUBUDDY_COGS_LOG") != 0;
 		g_power_on = time(0);
 		slot_card_set(slot, &g_cogs_card);	/* calls cogs_reset() */
-		printf("cogs: in slot %d\n", slot);
+		printf("cogs: in slot %d%s\n", slot,
+				g_net ? "" : ", no network (no libcurl)");
 	}
 }

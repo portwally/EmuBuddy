@@ -1,16 +1,28 @@
-/* Host test for the CoGS card (cogs.c), driven through its registers. */
+/* Host test for the CoGS card (cogs.c, cogs_net.c, cogs_json.c), driven through
+ * its registers. Without arguments it uses no network; run_cogs.py starts
+ * servers on this computer and gives their ports. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+# include <windows.h>
+# define SLEEP_MS(n)	Sleep(n)
+#else
+# include <unistd.h>
+# define SLEEP_MS(n)	usleep((n) * 1000)
+#endif
 #include "../slotcard.h"
 #include "../cogs.h"
+#include "../cogs_net.h"
 
 typedef unsigned char byte;
 
 static Slot_card *g_card;
 static unsigned long long g_now = 1000ULL << 16;
 static int	g_checks, g_failed;
+static int	g_up;			/* STATUS bit 4: there is a network */
+#define IDLE		(0x40 | g_up)
 
 /* what cogs.c needs from the emulator */
 void
@@ -137,7 +149,8 @@ static int
 is_ping(void)		/* the next frame is the answer to a PING */
 {
 	return get() == 0x80 && g_len == 4 && g_buf[0] == 1 &&
-			g_buf[1] == 53 && g_buf[2] == 5 && g_buf[3] == 0x18;
+			g_buf[1] == 53 && g_buf[2] == 5 &&
+			g_buf[3] == (g_up ? 0x3f : 0x18);
 }
 
 static void
@@ -147,7 +160,7 @@ test_registers(void)
 
 	CHECK(rd(5) == 0xa2);
 	CHECK(rd(6) == 5);
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
 	CHECK(rd(0) == 0);
 	wr(0xd, 8);			/* the card's state: no stream */
 	CHECK(rd(0xf) == 0);
@@ -170,7 +183,7 @@ test_registers(void)
 	for(i = 0; i < 4; i++) {
 		rd(0);
 	}
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
 
 	/* BULK, and RXHI stays as it was at the last RXLO */
 	for(i = 0; i < 74; i++) {	/* 74 * 7 = 518 bytes */
@@ -188,7 +201,7 @@ test_registers(void)
 	/* flushes and reset */
 	sync = rd(0xa);
 	wr(4, 4);
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
 	CHECK(rd(0xa) == sync);
 	wr(0, 0x31);			/* half a command, then start again */
 	wr(4, 8);
@@ -198,13 +211,13 @@ test_registers(void)
 	frame(0, 0, 0);
 	wr(0, 0x31);
 	wr(4, 1);
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
 	frame(0, 0, 0);
 	CHECK(is_ping());
 	wr(8, 0xa5);
 	frame(0, 0, 0);
 	g_card->reset();
-	CHECK(rd(8) == 0 && rd(1) == 0x40);
+	CHECK(rd(8) == 0 && rd(1) == IDLE);
 
 	/* the answers fill their FIFO: later commands wait, none is lost */
 	n = 0;
@@ -236,7 +249,7 @@ test_indexed_store(void)
 	wr_indexed(9);
 	CHECK(is_ping());
 	CHECK(get() == 0xb1 && g_len == 9);
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
 
 	/* a program's own read and write, 3 cycles apart: the byte is gone */
 	frame(0, 0, 0);
@@ -283,10 +296,10 @@ test_frames(void)
 	CHECK(is_ping());
 	CHECK(rd(1) & 0x08);
 	CHECK(error_code() == 11);
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
 	frame(0x7f, 0, 0);
 	wr(4, 4);
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
 	/* PRN_CH has no length and no answer */
 	wr(0, 0x76);
 	wr(0, 'A');
@@ -298,7 +311,7 @@ test_frames(void)
 	/* no answer to these two */
 	frame(0x41, b, 60);
 	frame(0x6a, b, 1);
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
 	/* every other command gets exactly one, and the parser stays in step */
 	for(i = 0; i < 0x80; i++) {
 		if(i == 0x41 || i == 0x6a || i == 0x76) {
@@ -310,7 +323,7 @@ test_frames(void)
 		} else {
 			CHECK(get() >= 0x80);
 		}
-		CHECK(rd(1) == 0x40);
+		CHECK(rd(1) == IDLE);
 	}
 	/* a disk command says which handle and block it was */
 	hex("0302010000", b);
@@ -363,13 +376,15 @@ test_commands(void)
 	CHECK(error_code() == 10);
 
 	frame(1, 0, 0);
-	CHECK(get() == 0x81 && g_len == 17 && g_buf[0] == 0);
+	CHECK(get() == 0x81 && g_len == 17 &&
+				g_buf[0] == (g_up ? 2 : 0));
 	CHECK(get32(g_buf + 13) < 60);
 	frame(5, 0, 0);
 	CHECK(get() == 0x85 && g_len == 4);
 	CHECK((unsigned)time(0) - get32(g_buf) < 3);
 	frame(8, 0, 0);
-	CHECK(get() == 0x88 && g_len == 35 && g_buf[28] == 0);
+	CHECK(get() == 0x88 && g_len == 35 + g_buf[28]);
+	CHECK(g_buf[28] == (g_up ? 8 : 0));
 	frame(9, 0, 0);
 	CHECK(get() == 0x89 && g_len == 5);
 	frame(0xa, 0, 0);
@@ -408,26 +423,754 @@ test_commands(void)
 	CHECK(error_code() == 10);
 
 	frame(3, "\3abc\2xy", 7);
-	CHECK(get() == 0x83 && g_len == 1 && g_buf[0] == 11);
+	CHECK(get() == 0x83 && g_len == 1 &&
+				g_buf[0] == (g_up ? 0 : 11));
+	frame(3, "\0\0", 2);		/* the Game Room's join */
+	CHECK(get() == 0x83 && g_len == 1);
+	frame(2, 0, 0);
+	CHECK(get() == 0x82 && g_len == (g_up ? 12 : 1));
 	frame(3, "\3abc\3xy", 7);
 	CHECK(error_code() == 10);
-	CHECK(rd(1) == 0x40);
+	CHECK(rd(1) == IDLE);
+}
+
+/* ---- JSON_GET's lookup ---- */
+
+static int
+json_is(const char *doc, const char *path, const char *want)
+{
+	byte	*out = 0;
+	int	n = 0, ok;
+
+	if(!cogs_json_find((const byte *)doc, (int)strlen(doc),
+				(const byte *)path, (int)strlen(path), &out, &n)) {
+		return want == 0;
+	}
+	ok = want && n == (int)strlen(want) && !memcmp(out, want, n);
+	free(out);
+	return ok;
+}
+
+static void
+test_json(void)
+{
+	static const char *doc = " {\"a\": {\"b\":[1, -2.5e3 ,{\"c\":\"x\\ny\"}],"
+		"\"s\":\"}]\\\"\\\\\"} , \"t\":true,\"n\":null,\"e\":\"\","
+		"\"u\":\"\\u00e9\\u20AC\\ud83d\\ude00\\ud83d!\\/\",\"ab\":7,"
+		"\"o\":{ \"k\" : [ ] }, \"\\u0061\":3}\n";
+	char	*deep;
+	int	i;
+
+	CHECK(json_is(doc, "a.b[0]", "1"));
+	CHECK(json_is(doc, "a.b[1]", "-2.5e3"));
+	CHECK(json_is(doc, "a.b[2].c", "x\ny"));
+	CHECK(json_is(doc, "a.b[2]", "{\"c\":\"x\\ny\"}"));
+	CHECK(json_is(doc, "a.s", "}]\"\\"));
+	CHECK(json_is(doc, "t", "true"));
+	CHECK(json_is(doc, "n", "null"));
+	CHECK(json_is(doc, "e", ""));
+	CHECK(json_is(doc, "ab", "7"));
+	CHECK(json_is(doc, "o", "{ \"k\" : [ ] }"));
+	CHECK(json_is(doc, "o.k", "[ ]"));
+	CHECK(json_is(doc, "u", "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80"
+						"\xef\xbf\xbd!/"));
+	CHECK(json_is(doc, "\\u0061", "3"));	/* keys are raw bytes */
+	CHECK(json_is(doc, "a.b[3]", 0));
+	CHECK(json_is(doc, "o.k[0]", 0));
+	CHECK(json_is(doc, "a.x", 0));
+	CHECK(json_is(doc, "ab.c", 0));
+	CHECK(json_is(doc, "a..b", 0));
+	CHECK(json_is(doc, "a.", 0));
+	CHECK(json_is(doc, ".a", 0));
+	CHECK(json_is(doc, "a.b[", 0));
+	CHECK(json_is(doc, "a.b[1", 0));
+	CHECK(json_is(doc, "a.b[-1]", 0));
+	CHECK(json_is(doc, "a.b[99999999999]", 0));
+	CHECK(json_is("[[1,2],[3]]", "[1][0]", "3"));
+	CHECK(json_is("[[1,2],[3]]", "", "[[1,2],[3]]"));
+	CHECK(json_is("\xef\xbb\xbf\"a\\tb\"", "", "a\tb"));
+	CHECK(json_is("", "", 0));
+	CHECK(json_is("{\"a\"", "a", 0));
+	CHECK(json_is("{\"a\":", "a", 0));
+	CHECK(json_is("{\"a\":\"x", "a", 0));
+	CHECK(json_is("{\"a\":\"x\\", "a", 0));
+	CHECK(json_is("{\"a\":[1,2", "a", 0));
+	CHECK(json_is("\"\\u12\"", "", "u12"));
+	/* every shortened text must be survived */
+	for(i = 0; i < (int)strlen(doc); i++) {
+		byte	*out = 0, *cut = malloc(i + 1);
+		int	n;
+
+		memcpy(cut, doc, i);
+		cut = realloc(cut, i ? i : 1);
+		if(cogs_json_find(cut, i, (const byte *)"\\u0061", 6, &out,
+									&n)) {
+			free(out);
+		}
+		free(cut);
+	}
+	deep = malloc(32769);
+	memset(deep, '[', 32768);
+	deep[32768] = 0;
+	CHECK(json_is(deep, "[0][0]", 0));
+	free(deep);
+}
+
+/* ---- with servers, see run_cogs.py ---- */
+
+static int	g_http_port, g_tcp_port, g_tls_port, g_closed_port;
+
+static int
+get_wait(void)		/* the next frame, awaited for 20 seconds */
+{
+	int	i, op;
+
+	for(i = 0; i < 20000; i++) {
+		op = get();
+		if(op != -1) {
+			return op;
+		}
+		SLEEP_MS(1);
+	}
+	return -1;
+}
+
+static void
+http(int sock, int flags, const char *method, const char *url,
+				const char *hdrs, const void *body, int body_len)
+{
+	static byte	b[2048];
+	char	full[300];
+	int	n = 0, k;
+
+	if(url[0] == '/') {
+		snprintf(full, sizeof(full), "http://127.0.0.1:%d%s",
+							g_http_port, url);
+		url = full;
+	}
+	b[n++] = (byte)sock;
+	b[n++] = (byte)flags;
+	b[n++] = (byte)strlen(method);
+	memcpy(b + n, method, strlen(method));
+	n += (int)strlen(method);
+	b[n++] = (byte)strlen(url);
+	memcpy(b + n, url, strlen(url));
+	n += (int)strlen(url);
+	k = (int)strlen(hdrs);
+	b[n++] = (byte)k;
+	b[n++] = (byte)(k >> 8);
+	memcpy(b + n, hdrs, k);
+	n += k;
+	b[n++] = (byte)body_len;
+	b[n++] = (byte)(body_len >> 8);
+	if(body_len) {
+		memcpy(b + n, body, body_len);
+	}
+	frame(0x20, b, n + body_len);
+}
+
+static byte	g_body[3000000];
+static int	g_body_len, g_status;
+
+/* Collects the answer on this socket: 0, or the code of its ERROR event */
+static int
+http_end(int sock)
+{
+	int	op;
+
+	g_body_len = 0;
+	g_status = 0;
+	while((op = get_wait()) >= 0) {
+		if(g_buf[0] != sock) {
+			return -2;
+		}
+		if(op == 0x91) {
+			if(g_len < 2 || g_len > 1025) {
+				return -3;
+			}
+			memcpy(g_body + g_body_len, g_buf + 1, g_len - 1);
+			g_body_len += g_len - 1;
+		} else if(op == 0x95 && g_len == 7) {
+			g_status = g_buf[1] | (g_buf[2] << 8);
+			return ((int)get32(g_buf + 3) == g_body_len) ? 0 : -4;
+		} else if(op == 0x93) {
+			return g_buf[1];
+		} else {
+			return -5;
+		}
+	}
+	return -1;
+}
+
+static int
+body_is(const char *want)
+{
+	int	ok = g_body_len == (int)strlen(want) &&
+					!memcmp(g_body, want, g_body_len);
+
+	if(!ok) {
+		printf("body: %.*s\n", g_body_len, g_body);
+	}
+	return ok;
+}
+
+static int
+body_has(const char *want)
+{
+	g_body[g_body_len] = 0;
+	if(strstr((char *)g_body, want)) {
+		return 1;
+	}
+	printf("no \"%s\" in: %.600s\n", want, g_body);
+	return 0;
+}
+
+static int
+pattern_ok(int n)		/* /big: byte i is (i * 7 + i / 256) & 255 */
+{
+	int	i;
+
+	for(i = 0; i < g_body_len; i++) {
+		if(g_body[i] != (byte)(i * 7 + i / 256)) {
+			return 0;
+		}
+	}
+	return g_body_len == n;
+}
+
+static int
+json(int sock, const char *path)	/* the value to g_body; the code */
+{
+	byte	b[300];
+	int	total, op;
+
+	b[0] = (byte)sock;
+	b[1] = (byte)strlen(path);
+	memcpy(b + 2, path, strlen(path));
+	frame(0x32, b, 2 + (int)strlen(path));
+	g_body_len = 0;
+	for(;;) {
+		op = get_wait();
+		if(op != 0xb2 || g_len < 3) {
+			return -1;
+		}
+		if(g_buf[0]) {
+			return g_buf[0];
+		}
+		total = g_buf[1] | (g_buf[2] << 8);
+		if(g_len > 3 + 1024 || (g_len > 3 &&
+					(g_buf[3] & 0xc0) == 0x80)) {
+			return -2;
+		}
+		memcpy(g_body + g_body_len, g_buf + 3, g_len - 3);
+		g_body_len += g_len - 3;
+		if(g_body_len >= total) {
+			return (g_body_len == total) ? 0 : -3;
+		}
+	}
+}
+
+static void
+test_http(void)
+{
+	char	hdrs[200];
+	int	i;
+
+	http(0, 0, "GET", "/hello", "", 0, 0);
+	CHECK(http_end(0) == 0 && g_status == 200 && body_is("Hello, IIgs"));
+	http(3, 0, "GET", "/none", "", 0, 0);
+	CHECK(http_end(3) == 0 && g_status == 404 && body_is("no such page"));
+	http(1, 0, "GET", "/chunked", "", 0, 0);
+	CHECK(http_end(1) == 0 && body_is("one two three"));
+	http(1, 1, "GET", "/until-close", "", 0, 0);
+	CHECK(http_end(1) == 0 && body_is("the end is the close"));
+	http(1, 0, "GET", "/cut", "", 0, 0);
+	CHECK(http_end(1) == 4 && g_body_len == 0);
+	http(0, 0, "HEAD", "/hello", "", 0, 0);
+	CHECK(http_end(0) == 0 && g_status == 200 && g_body_len == 0);
+
+	/* what is sent */
+	http(0, 0, "GET", "/echo", "X-One: 1\r\nx-two: 2\nAccept: text/x\r\n",
+									0, 0);
+	CHECK(http_end(0) == 0);
+	CHECK(body_has("GET /echo HTTP/1.1") && body_has("X-One: 1\n") &&
+		body_has("x-two: 2\n") && body_has("Accept: text/x\n") &&
+		body_has("Connection: close\n") && body_has("User-Agent: EmuBuddy/") &&
+		body_has("Accept-Encoding: identity\n"));
+	CHECK(!strstr((char *)g_body, "Content-") &&
+					!strstr((char *)g_body, "*/*"));
+	http(0, 8, "POST", "/echo", "Content-Type: a/b", "x=\0y", 4);
+	CHECK(http_end(0) == 0 && body_has("POST /echo") &&
+		body_has("Content-Length: 4\n") && body_has("keep-alive") &&
+		body_has("Content-Type: a/b\n") &&
+		!memcmp(g_body + g_body_len - 4, "x=\0y", 4));
+	http(0, 0, "PUT", "/echo", "User-Agent: Mine", "abc", 3);
+	CHECK(http_end(0) == 0 && body_has("PUT /echo") &&
+		body_has("User-Agent: Mine\n") && !strstr((char *)g_body,
+							"Content-Type"));
+	http(0, 0, "POST", "/echo", "", 0, 0);
+	CHECK(http_end(0) == 0 && body_has("Content-Length: 0\n"));
+
+	/* the connection is kept, and only when asked for */
+	http(2, 8, "GET", "/conn", "", 0, 0);
+	CHECK(http_end(2) == 0);
+	i = atoi((g_body[g_body_len] = 0, (char *)g_body));
+	http(2, 8, "GET", "/conn", "", 0, 0);
+	CHECK(http_end(2) == 0);
+	CHECK(i == atoi((g_body[g_body_len] = 0, (char *)g_body)));
+	http(1, 0, "GET", "/conn", "", 0, 0);
+	CHECK(http_end(1) == 0);
+	CHECK(i != atoi((g_body[g_body_len] = 0, (char *)g_body)));
+
+	/* redirects: three are followed */
+	http(0, 2, "GET", "/hop/3", "", 0, 0);
+	CHECK(http_end(0) == 0 && g_status == 200 && body_has("Hello, IIgs"));
+	CHECK(!memcmp(g_body, "HTTP/1.1 200", 12) &&
+					!strstr((char *)g_body, "Location"));
+	http(0, 0, "GET", "/hop/4", "", 0, 0);
+	CHECK(http_end(0) == 0 && g_status == 302 && g_body_len == 0);
+	http(0, 0, "GET", "/to-file", "", 0, 0);
+	CHECK(http_end(0) == 11);
+
+	/* flags */
+	http(0, 2, "GET", "/hello", "", 0, 0);
+	CHECK(http_end(0) == 0 && body_has("Content-Length: 11\r\n") &&
+						body_has("\r\n\r\nHello"));
+	http(0, 0x10, "GET", "/hello", "", 0, 0);
+	CHECK(get_wait() == 0x95 && get32(g_buf + 3) == 11);
+
+	/* refused addresses */
+	http(0, 0, "GET", "file:///etc/hosts", "", 0, 0);
+	CHECK(http_end(0) == 11);
+	http(0, 0, "GET", "card:/e/x", "", 0, 0);
+	CHECK(http_end(0) == 11);
+	http(0, 0, "GET", "http://a b/", "", 0, 0);
+	CHECK(http_end(0) == 10);
+	http(0, 0, "GE T", "/hello", "", 0, 0);
+	CHECK(http_end(0) == 10);
+	http(0, 0, "GET", "", "", 0, 0);
+	CHECK(error_code() == 10);
+	frame(0x20, "\0\0\3GET\1x\5\0ab", 12);
+	CHECK(error_code() == 10);
+	frame(0x20, "\4\0\3GET\1x\0\0\0\0", 12);
+	CHECK(error_code() == 10);
+	http(0, 0, "GET", "http://no-such-host.invalid/", "", 0, 0);
+	CHECK(http_end(0) == 2);
+	snprintf(hdrs, sizeof(hdrs), "http://127.0.0.1:%d/", g_closed_port);
+	http(0, 0, "GET", hdrs, "", 0, 0);
+	CHECK(http_end(0) == 4);
+
+	/* larger than the FIFO, with and without STREAM */
+	http(0, 0, "GET", "/big/300000", "", 0, 0);
+	CHECK(http_end(0) == 0 && pattern_ok(300000));
+	http(0, 1, "GET", "/big/2500000", "", 0, 0);
+	SLEEP_MS(300);			/* a slow reader */
+	CHECK(http_end(0) == 0 && pattern_ok(2500000));
+	http(0, 0, "GET", "/big/2500000", "", 0, 0);
+	SLEEP_MS(300);
+	CHECK(http_end(0) == 0 && pattern_ok(2500000));
+
+#ifdef SILENCE_MS			/* built with a short one, not 60 s */
+	http(0, 8, "GET", "/silent", "", 0, 0);
+	CHECK(http_end(0) == 3);
+	http(0, 1, "GET", "/silent/9", "", 0, 0);	/* after 9 bytes */
+	CHECK(http_end(0) == 3 && g_body_len == 9);
+	http(0, 0, "GET", "/hello", "", 0, 0);
+	CHECK(http_end(0) == 0 && body_is("Hello, IIgs"));
+	/* the Apple itself may take its time: that is no silence */
+	http(0, 1, "GET", "/big/2500000", "", 0, 0);
+	SLEEP_MS(3 * SILENCE_MS);
+	CHECK(http_end(0) == 0 && pattern_ok(2500000));
+#endif
+
+	/* two at once, and commands in between */
+	http(0, 0, "GET", "/slow", "", 0, 0);
+	http(1, 0, "GET", "/hello", "", 0, 0);
+	CHECK(http_end(1) == 0 && body_is("Hello, IIgs"));
+	http(0, 0, "GET", "/hello", "", 0, 0);	/* 0 is in use */
+	CHECK(error_code() == 8);
+	frame(0, 0, 0);
+	CHECK(is_ping());
+	CHECK(http_end(0) == 0 && body_is("slow"));
+}
+
+static void
+test_retain(void)
+{
+	int	i, n;
+
+	CHECK(json(0, "a") == 13);
+	http(0, 4, "GET", "/json", "", 0, 0);
+	CHECK(get_wait() == 0x95 && g_buf[1] == 200 && get32(g_buf + 3) > 9);
+	CHECK(json(0, "current.temp") == 0 && body_is("54.2"));
+	CHECK(json(0, "list[1].name") == 0 && body_is("Z\xc3\xbcrich"));
+	CHECK(json(0, "empty") == 0 && g_body_len == 0);
+	CHECK(json(0, "nope") == 14);
+	CHECK(json(1, "current") == 13);
+	/* another request leaves it alone */
+	http(0, 0, "GET", "/hello", "", 0, 0);
+	CHECK(http_end(0) == 0 && body_is("Hello, IIgs"));
+	CHECK(json(0, "current.temp") == 0 && body_is("54.2"));
+	/* the limit; and a value longer than the FIFO, in 2-byte characters */
+	http(1, 4, "GET", "/json/32768", "", 0, 0);
+	CHECK(get_wait() == 0x95 && get32(g_buf + 3) == 32768);
+	frame(0x32, "\1\1s", 3);
+	frame(0, 0, 0);			/* must wait behind the value */
+	n = 0;
+	for(i = 0; i < 40; i++) {
+		if(get_wait() != 0xb2) {
+			break;
+		}
+		n += g_len - 3;
+	}
+	CHECK(n == 32768 - 8 && i > 31);
+	CHECK(g_buf[0] == 1 && g_buf[3] == 0x3f);	/* the PING's */
+	CHECK(json(1, "s") == 0);
+	for(i = 0; i < g_body_len && g_body[i] == ((i & 1) ? 0xbc : 0xc3); i++) {
+	}
+	CHECK(i == g_body_len);
+	/* flushed half way: nothing of it comes later */
+	frame(0x32, "\1\1s", 3);
+	wr(4, 4);
+	frame(0, 0, 0);
+	CHECK(is_ping());
+	CHECK(rd(1) == IDLE);
+	http(1, 4, "GET", "/json/32769", "", 0, 0);
+	CHECK(http_end(1) == 9);
+	CHECK(json(1, "s") == 13);
+	wr(4, 1);
+	CHECK(json(0, "current.temp") == 13);	/* a reset forgets it */
+}
+
+static void
+connect_to(int sock, int flags, const char *host, int port)
+{
+	byte	b[300];
+
+	b[0] = (byte)sock;
+	b[1] = (byte)flags;
+	b[2] = (byte)port;
+	b[3] = (byte)(port >> 8);
+	b[4] = (byte)strlen(host);
+	memcpy(b + 5, host, strlen(host));
+	frame(0x10, b, 5 + (int)strlen(host));
+}
+
+static int
+event2(int op, int sock, int code)	/* the next frame is this one */
+{
+	int	got = get_wait();
+
+	if(got == op && g_len == 2 && g_buf[0] == sock && g_buf[1] == code) {
+		return 1;
+	}
+	printf("got %02x len %d: %02x %02x\n", got & 0xff, g_len, g_buf[0],
+								g_buf[1]);
+	return 0;
+}
+
+static void
+send_text(int sock, const char *p, int n)
+{
+	static byte	b[2048];
+
+	b[0] = (byte)sock;
+	memcpy(b + 1, p, n);
+	frame(0x11, b, n + 1);
+}
+
+/* Collects n bytes from a socket to g_body; *acks counts SEND_ACKs */
+static int
+receive(int sock, int n, int *acks)
+{
+	int	op;
+
+	g_body_len = 0;
+	while(g_body_len < n || *acks > 0) {
+		op = get_wait();
+		if(op == 0x9a && g_buf[0] == sock && g_buf[1] == 0) {
+			(*acks)--;
+		} else if(op == 0x91 && g_buf[0] == sock) {
+			memcpy(g_body + g_body_len, g_buf + 1, g_len - 1);
+			g_body_len += g_len - 1;
+		} else {
+			printf("receive: %02x\n", op & 0xff);
+			return 0;
+		}
+	}
+	return g_body_len == n;
+}
+
+/* One conversation with an echo server, for each kind of connection */
+static void
+test_echo(int flags, const char *host, int port)
+{
+	static char	block[2047];
+	static byte	want[2047 * 40];
+	char	bye[4] = "bye";
+	byte	z = 0;
+	int	acks, i;
+
+	connect_to(0, flags, host, port);
+	CHECK(event2(0x90, 0, 0));
+	send_text(0, "hello", 5);
+	acks = 1;
+	CHECK(receive(0, 5, &acks) && body_is("hello"));
+	send_text(0, (char *)&z, 1);
+	acks = 1;
+	CHECK(receive(0, 1, &acks) && g_body[0] == 0);
+	/* more than the FIFO holds, and in order */
+	for(i = 0; i < 40; i++) {
+		memset(block, 'A' + i, sizeof(block));
+		block[0] = (char)i;
+		memcpy(want + i * 2047, block, 2047);
+		send_text(0, block, 2047);
+	}
+	acks = 40;
+	CHECK(receive(0, 2047 * 40, &acks) && !memcmp(g_body, want,
+								2047 * 40));
+	/* the server closes after "bye", which arrives first */
+	send_text(0, bye, 3);
+	acks = 1;
+	CHECK(receive(0, 3, &acks) && body_is("bye"));
+	CHECK(event2(0x92, 0, 0));
+	send_text(0, bye, 3);
+	CHECK(error_code() == 8);
+	/* we close; the socket can be used again at once */
+	connect_to(0, flags, host, port);
+	CHECK(event2(0x90, 0, 0));
+	send_text(0, "x", 1);
+	frame(0x12, "\0", 1);
+	do {
+		i = get_wait();
+	} while(i == 0x9a || i == 0x91);
+	CHECK(i == 0x92 && g_buf[0] == 0 && g_buf[1] == 0);
+	connect_to(0, flags, host, port);
+	CHECK(event2(0x90, 0, 0));
+	frame(0x12, "\0", 1);
+	CHECK(event2(0x92, 0, 0));
+	CHECK(rd(1) == IDLE);
+}
+
+static void
+test_sockets(void)
+{
+	int	i, acks;
+
+	test_echo(0, "127.0.0.1", g_tcp_port);
+	CHECK(g_up);
+	if(g_tls_port) {
+		connect_to(1, 1, "localhost", g_tls_port);
+		CHECK(event2(0x90, 1, 6));	/* nobody vouches for it */
+		frame(9, 0, 0);
+		CHECK(get() == 0x89 && g_len == 5 && g_buf[0] == 0);
+		test_echo(3, "localhost", g_tls_port);
+		frame(9, 0, 0);
+		CHECK(get() == 0x89 && g_buf[0] == 1 && g_buf[1] == 0);
+		printf("TLS_INFO: \"%.*s\"", g_buf[2], g_buf + 3);
+		i = 3 + g_buf[2];
+		printf(" \"%.*s\"", g_buf[i], g_buf + i + 1);
+		i += 1 + g_buf[i];
+		printf(" \"%.*s\"\n", g_buf[i], g_buf + i + 1);
+		/* two at a time */
+		connect_to(0, 3, "localhost", g_tls_port);
+		connect_to(1, 3, "localhost", g_tls_port);
+		connect_to(2, 3, "localhost", g_tls_port);
+		CHECK(event2(0x90, 2, 7));
+		wr(4, 1);
+		connect_to(0, 1, "127.0.0.1", g_tcp_port);	/* no TLS there */
+		i = get_wait();
+		CHECK(i == 0x90 && (g_buf[1] == 5 || g_buf[1] == 4));
+	}
+	test_echo(8, "127.0.0.1/ws?a=b", g_http_port);
+	connect_to(0, 8, "127.0.0.1/hello", g_http_port);
+	CHECK(event2(0x90, 0, 23));
+
+	connect_to(0, 0, "127.0.0.1", g_closed_port);
+	CHECK(event2(0x90, 0, 4));
+	connect_to(0, 0, "no-such-host.invalid", 80);
+	CHECK(event2(0x90, 0, 2));
+	connect_to(0, 0, "a@b/c", 80);
+	CHECK(event2(0x90, 0, 10));
+	frame(0x12, "\0", 1);
+	CHECK(error_code() == 8);
+	frame(0x12, "\4", 1);
+	CHECK(error_code() == 10);
+
+	/* the server's close is waiting when we close: one CLOSED, not two */
+	connect_to(0, 0, "127.0.0.1", g_tcp_port);
+	CHECK(event2(0x90, 0, 0));
+	send_text(0, "bye", 3);
+	SLEEP_MS(300);
+	for(i = 0; i < 20; i++) {
+		rd(1);
+	}
+	frame(0x12, "\0", 1);
+	acks = 1;
+	CHECK(receive(0, 3, &acks));
+	CHECK(event2(0x92, 0, 0));
+	CHECK(rd(1) == IDLE);
+
+	/* four at once; one that is full does not stop commands */
+	for(i = 0; i < 4; i++) {
+		connect_to(i, 0, "127.0.0.1", g_tcp_port);
+	}
+	for(i = 0; i < 4; i++) {
+		CHECK(get_wait() == 0x90 && g_buf[1] == 0);
+	}
+	connect_to(2, 0, "127.0.0.1", g_tcp_port);
+	CHECK(error_code() == 8);
+	frame(1, 0, 0);
+	CHECK(get() == 0x81 && g_buf[8] == 4);
+	send_text(1, "flood", 5);
+	CHECK(event2(0x9a, 1, 0));
+	for(i = 0; i < 200; i++) {
+		rd(1);
+		SLEEP_MS(1);
+	}
+	frame(0x12, "\1", 1);
+	for(i = 0; i < 100 && get() == 0x91; i++) {
+	}
+	CHECK(i > 5 && i < 20 && g_buf[0] == 1 && g_len == 2);
+	send_text(3, "still", 5);
+	acks = 1;
+	CHECK(receive(3, 5, &acks) && body_is("still"));
+	wr(4, 1);
+	CHECK(rd(1) == IDLE);
+}
+
+static void
+test_tools(void)
+{
+	char	b[40];
+
+	frame(0xb, "localhost", 9);
+	CHECK(get_wait() == 0x8b && g_buf[0] == 0 && g_buf[1] >= 1 &&
+				g_len == 2 + 4 * g_buf[1] && g_buf[2] == 127);
+	frame(0xb, "no-such-host.invalid", 20);
+	frame(0xb, "localhost", 9);
+	CHECK(error_code() == 15);
+	CHECK(get_wait() == 0x8b && g_len == 2 && g_buf[0] == 2 &&
+							g_buf[1] == 0);
+	b[0] = (char)g_tcp_port;
+	b[1] = (char)(g_tcp_port >> 8);
+	memcpy(b + 2, "localhost", 9);
+	frame(0xc, b, 11);
+	CHECK(get_wait() == 0x8c && g_len == 7 && g_buf[0] == 0 &&
+							g_buf[3] == 127);
+	b[0] = (char)g_closed_port;
+	b[1] = (char)(g_closed_port >> 8);
+	frame(0xc, b, 11);
+	CHECK(get_wait() == 0x8c && g_len == 7 && g_buf[0] == 4);
+	frame(0xb, 0, 0);
+	CHECK(error_code() == 10);
+	frame(0xc, b, 2);
+	CHECK(error_code() == 10);
+}
+
+/* Everything can be broken off at any moment, and the next request works */
+static void
+test_break(void)
+{
+	int	i;
+
+	for(i = 0; i < 60; i++) {
+		http(0, i & 1, "GET", (i & 2) ? "/slow" : "/big/2500000", "",
+									0, 0);
+		connect_to(1, 0, "127.0.0.1", g_tcp_port);
+		connect_to(2, 8, "127.0.0.1/ws", g_http_port);
+		frame(0xb, "localhost", 9);
+		if(i % 3) {
+			SLEEP_MS(i % 7);
+			rd(1);
+		}
+		if(i % 5 == 0) {
+			g_card->reset();
+		} else if(i % 5 == 1) {
+			cogs_attach(0);
+			cogs_attach(4);
+		} else {
+			wr(4, 1);
+		}
+		CHECK(rd(1) == IDLE);
+		SLEEP_MS(1);
+		CHECK(rd(1) == IDLE);
+	}
+	http(0, 0, "GET", "/slow", "", 0, 0);	/* CLOSE ends a request */
+	frame(0x12, "\0", 1);
+	CHECK(event2(0x92, 0, 0));
+	http(0, 0, "GET", "/hello", "", 0, 0);
+	CHECK(http_end(0) == 0 && body_is("Hello, IIgs"));
+	/* leave some under way for the end of the program */
+	http(0, 0, "GET", "/slow", "", 0, 0);
+	connect_to(1, 0, "127.0.0.1", g_tcp_port);
+	SLEEP_MS(20);
+}
+
+/* test_cogs web <https address>: one page and one TLS socket from outside */
+static int
+test_web(const char *url)
+{
+	char	host[256];
+	int	acks = 1, i;
+
+	http(0, 0, "GET", url, "", 0, 0);
+	CHECK(http_end(0) == 0 && g_status == 200 && g_body_len > 0);
+	printf("%d bytes\n", g_body_len);
+	frame(9, 0, 0);
+	CHECK(get() == 0x89 && g_buf[0] == 1 && g_buf[1] == 1);
+	for(i = 2; i < g_len; i += 1 + g_buf[i]) {
+		printf("TLS_INFO: %.*s\n", g_buf[i], g_buf + i + 1);
+	}
+	snprintf(host, sizeof(host), "%s", strstr(url, "//") + 2);
+	host[strcspn(host, "/")] = 0;
+	connect_to(0, 1, host, 443);
+	CHECK(event2(0x90, 0, 0));
+	snprintf((char *)g_body, 400, "HEAD / HTTP/1.1\r\nHost: %s\r\n\r\n",
+									host);
+	send_text(0, (char *)g_body, (int)strlen((char *)g_body));
+	while(acks > 0 && (i = get_wait()) == 0x9a) {
+		acks--;
+	}
+	CHECK(get_wait() == 0x91 && !memcmp(g_buf + 1, "HTTP/1.1 ", 9));
+	return g_failed != 0;
 }
 
 int
-main(void)
+main(int argc, char **argv)
 {
 	cogs_attach(4);
 	if(!g_card) {
 		printf("the card is not there\n");
 		return 1;
 	}
+	g_up = rd(1) & 0x10;
+	printf("network: %s\n", g_up ? "yes" : "no libcurl");
+	if(argc == 3 && !strcmp(argv[1], "web")) {
+		return test_web(argv[2]);
+	}
 	test_registers();
 	test_indexed_store();
 	test_frames();
 	test_commands();
-	cogs_attach(0);
-	CHECK(g_card == 0);
+	test_json();
+	if(argc >= 5) {
+		g_http_port = atoi(argv[1]);
+		g_tcp_port = atoi(argv[2]);
+		g_closed_port = atoi(argv[3]);
+		g_tls_port = atoi(argv[4]);	/* 0 = no such server */
+		CHECK(g_up);
+		if(g_up) {
+			test_http();
+			test_retain();
+			test_sockets();
+			test_tools();
+			test_break();
+		}
+	} else {
+		cogs_attach(0);
+		CHECK(g_card == 0);
+	}
 	printf("test_cogs: %d checks, %d failed\n", g_checks, g_failed);
 	return g_failed != 0;
 }

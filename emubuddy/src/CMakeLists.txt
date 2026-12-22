@@ -120,6 +120,8 @@ set(GSPLUS_CORE_SOURCES
     pctransporter.c
     transdrive.c
     cogs.c
+    cogs_net.c
+    cogs_json.c
     romfile.c
     compile_time.c
 )
@@ -271,9 +273,25 @@ endif()
 add_executable(test_hostcurl EXCLUDE_FROM_ALL tests/test_hostcurl.c)
 target_link_libraries(test_hostcurl PRIVATE emubuddy_hostcurl)
 
-# Host test for the CoGS card (cogs.c), not built by default:
+# The card's network (cogs_net.c) needs libcurl and threads of its own.
+add_library(eb_cogs_net INTERFACE)
+target_link_libraries(eb_cogs_net INTERFACE emubuddy_hostcurl)
+if(WIN32)
+    target_link_libraries(eb_cogs_net INTERFACE ws2_32)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(eb_cogs_net INTERFACE Threads::Threads)
+endif()
+target_link_libraries(gsplus_core PUBLIC eb_cogs_net)
+target_link_libraries(gsplus_core_sdl PUBLIC eb_cogs_net)
+
+# Host test for the CoGS card (not built by default). Alone it needs no
+# network; run_cogs.py runs it against servers of its own on this computer:
 #   cmake --build build --target test_cogs && build/test_cogs
-add_executable(test_cogs EXCLUDE_FROM_ALL tests/test_cogs.c cogs.c)
+#   python3 emubuddy/src/tests/run_cogs.py build/test_cogs
+add_executable(test_cogs EXCLUDE_FROM_ALL tests/test_cogs.c cogs.c cogs_net.c
+    cogs_json.c)
+target_link_libraries(test_cogs PRIVATE eb_cogs_net)
 
 # Host test for the FujiNet connection (fujinet.c):
 #   cmake --build build --target test_fujinet && build/test_fujinet

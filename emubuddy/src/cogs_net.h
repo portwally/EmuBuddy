@@ -1,0 +1,72 @@
+/* The network of the CoGS card (cogs_net.c) and its JSON lookup (cogs_json.c).
+ *
+ * All functions are for the emulator's thread. None of them waits for the
+ * network: that work is done in threads of its own, and what came of it is
+ * picked up with cogs_net_event(). */
+#ifndef EMUBUDDY_COGS_NET_H
+#define EMUBUDDY_COGS_NET_H
+
+/* Error codes of the card, appendix A of its Technical Reference */
+#define E_NOT_JOINED	1
+#define E_DNS_FAIL	2
+#define E_CONN_TIMEOUT	3
+#define E_CONN_REFUSED	4
+#define E_TLS_HANDSHAKE	5
+#define E_CERT_VERIFY	6
+#define E_NO_FREE_SOCK	7
+#define E_SOCKET_STATE	8
+#define E_BUF_OVERRUN	9
+#define E_BAD_FRAME	10
+#define E_UNSUPPORTED	11
+#define E_INTERNAL	12
+#define E_NO_RETAINED	13
+#define E_JSON_NOPATH	14
+#define E_BUSY		15
+#define E_WS_UPGRADE	23
+
+#define COGS_SOCKETS	4
+#define COGS_DATA_MAX	1024	/* bytes in one DATA event */
+#define COGS_EVENT_MAX	(1 + COGS_DATA_MAX)
+
+/* Looks for libcurl; 1 = there is a network. Call it before the others. */
+int	cogs_net_start(void);
+/* Ends everything under way and forgets the retained documents. */
+void	cogs_net_reset(void);
+
+/* These return 0 or an error code. Then an event ends or answers them. */
+int	cogs_net_connect(int sock, int flags, int port, const unsigned char *host,
+								int n);
+int	cogs_net_send(int sock, const unsigned char *p, int n);
+int	cogs_net_close(int sock);
+typedef struct Cogs_http {
+	int	sock, flags;
+	const unsigned char *method, *url, *hdrs, *body;
+	int	method_len, url_len, hdrs_len, body_len;
+} Cogs_http;
+int	cogs_net_http(const Cogs_http *h);
+/* op is $0B RESOLVE or $0C TCP_PING */
+int	cogs_net_tool(int op, int port, const unsigned char *host, int n);
+
+/* The next event or late reply for the Apple: its opcode, with the payload in
+ * buf (COGS_EVENT_MAX bytes) and its length in *len. -1 = none now. An ERROR
+ * event ($93) has only the socket and the code. */
+int	cogs_net_event(unsigned char *buf, int *len);
+const char *cogs_error_text(int code);
+
+int	cogs_net_active(void);		/* how many sockets are in use */
+/* The document that an HTTP command with RETAIN left for this socket, or 0 */
+const unsigned char *cogs_net_retained(int sock, int *len);
+/* The payload of the TLS_INFO reply (at most 200 bytes); returns its length */
+int	cogs_net_tls_info(unsigned char *buf);
+
+/* from cogs.c: random bytes of the system */
+void	cogs_random(unsigned char *p, int n);
+
+/* Finds path (a.b[2].c) in a JSON text. 1 = found: *out is the value, to be
+ * freed by the caller, *out_len its length. A string is decoded, everything
+ * else is the text as it stands. */
+int	cogs_json_find(const unsigned char *doc, int doc_len,
+		const unsigned char *path, int path_len,
+		unsigned char **out, int *out_len);
+
+#endif

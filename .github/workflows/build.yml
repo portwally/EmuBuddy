@@ -63,6 +63,7 @@ jobs:
         run: |
           cmake --build build --target test_cogs
           ./build/test_cogs
+          python3 emubuddy/src/tests/run_cogs.py build/test_cogs
           cmake --build build --target test_hostcurl
           python3 emubuddy/src/tests/run_hostcurl.py build/test_hostcurl
       - name: Package (.dmg)
@@ -142,6 +143,7 @@ jobs:
         run: |
           cmake --build build --target test_cogs
           ./build/test_cogs
+          python3 emubuddy/src/tests/run_cogs.py build/test_cogs
           cmake --build build --target test_hostcurl
           python3 emubuddy/src/tests/run_hostcurl.py build/test_hostcurl
       - name: Collect the libraries for the download
@@ -231,12 +233,14 @@ jobs:
           done | grep '^/ucrt64/' | sort -u | xargs -I{} cp {} build/bundle/
           ls -la build/bundle
           ls build/bundle/libslirp*.dll
-      - name: Test libcurl
+      - name: Test libcurl and the CoGS card's network
         shell: pwsh
         run: |
           $env:PATH = "$PWD\build\bundle;$env:PATH"
           python emubuddy/src/tests/run_hostcurl.py build/test_hostcurl.exe
           if ($LASTEXITCODE -ne 0) { throw "the libcurl test failed" }
+          python emubuddy/src/tests/run_cogs.py build/test_cogs.exe
+          if ($LASTEXITCODE -ne 0) { throw "the CoGS card's network test failed" }
       - name: Package (.zip)
         run: cd build && cpack
       - name: Start test (the programs from the .zip, as on a plain Windows)
