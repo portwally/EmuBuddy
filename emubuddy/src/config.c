@@ -500,6 +500,14 @@ Cfg_menu g_cfg_main_menu[] = {
 { "CoGS card slot,0,None,4,Slot 4", KNMP(g_cogs_slot), CFGTYPE_INT },
 { "CoGS card settings", KNMP(g_cogs_prefs), CFGTYPE_STR },
 { "CoGS card address settings", KNMP(g_cogs_cardcfg), CFGTYPE_STR },
+{ "CoGS disk 1", &g_cogs_disk[0], "g_cogs_disk1", 0, CFGTYPE_STR },
+{ "CoGS disk 2", &g_cogs_disk[1], "g_cogs_disk2", 0, CFGTYPE_STR },
+{ "CoGS disk 3", &g_cogs_disk[2], "g_cogs_disk3", 0, CFGTYPE_STR },
+{ "CoGS disk 4", &g_cogs_disk[3], "g_cogs_disk4", 0, CFGTYPE_STR },
+{ "CoGS disk 5", &g_cogs_disk[4], "g_cogs_disk5", 0, CFGTYPE_STR },
+{ "CoGS disk 6", &g_cogs_disk[5], "g_cogs_disk6", 0, CFGTYPE_STR },
+{ "CoGS disk 7", &g_cogs_disk[6], "g_cogs_disk7", 0, CFGTYPE_STR },
+{ "CoGS disk 8", &g_cogs_disk[7], "g_cogs_disk8", 0, CFGTYPE_STR },
 { "PC Transporter CGA ROM", KNMP(g_pct_cga_rom), CFGTYPE_STR },
 { "ComputerEyes/2 picture", KNMP(g_ceyes2_picture), CFGTYPE_STR },
 { "PC Transporter TransDrive 1 (5.25\")", KNMP(g_pct_flop1), CFGTYPE_STR },
@@ -1952,7 +1960,8 @@ cfg_parse_one_line(char *buf, int line)
 	}
 	buf[pos] = 0;
 	if(g_cfg_skip_disk_lines && line < 1000 &&
-					!strncmp(nameptr, "g_pct_flop", 10)) {
+			(!strncmp(nameptr, "g_pct_flop", 10) ||
+			!strncmp(nameptr, "g_cogs_disk", 11))) {
 		return;			/* EmuBuddy bookmark: disks from the bookmark */
 	}
 	if(strcmp(nameptr, "rom") == 0) {

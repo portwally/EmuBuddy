@@ -80,6 +80,10 @@ cogs_error_text(int code)
 #ifndef SILENCE_MS
 # define SILENCE_MS	60000		/* a server that sends nothing */
 #endif
+#ifndef VOL_SILENCE_MS
+# define VOL_SILENCE_MS	8000		/* the same for a disk */
+#endif
+#define VOL_TOTAL_MS	60000L		/* 64 KB must have come by then */
 #define FLUSH_MS	3000		/* to send the rest after CLOSE */
 
 /* ---- threads ---- */
@@ -178,10 +182,14 @@ typedef struct Tls {			/* for TLS_INFO */
 
 typedef struct Job {
 	/* set before the thread starts, then only read */
-	int	op;			/* $0B, $0C, $10 or $20 */
+	int	op;			/* $0B, $0C, $10, $20; $51 and $57 for
+					 * reading and writing part of a file */
 	int	sock, flags, port;
 	char	host[256], path[256], method[256];
-	char	url[600];
+	char	url[COGS_URL_MAX];
+	long long offset;		/* $51, $57 */
+	int	want, probe;
+	int	silence_ms;
 	char	*hdrs;			/* the program's own header lines */
 	byte	*body;
 	int	body_len;
@@ -193,6 +201,8 @@ typedef struct Job {
 	int	done, error, status;
 	int	deliver;		/* the Apple may have the body now */
 	word32	total;
+	long long start, size;		/* $51: what Content-Range says */
+	int	writable;
 	Queue	in, out;		/* from and to the Apple */
 	byte	reply[24];
 	int	reply_len;
@@ -223,6 +233,10 @@ typedef struct Sock {			/* the emulator's side of a socket */
 
 static const Host_curl *g_curl;
 static Sock	g_sock[COGS_SOCKETS];
+static struct {
+	Job	*job;
+	CURL	*parked;
+} g_range[COGS_UNITS];
 static Job	*g_tool;		/* the lookup under way */
 static int	g_jobs;			/* jobs the emulator still holds */
 static int	g_next;			/* whose turn it is for an event */
@@ -514,7 +528,7 @@ on_progress(void *arg, curl_off_t dltotal, curl_off_t dlnow,
 		j->moved = dlnow + ulnow;
 		j->last_ms = now_ms();
 	}
-	return is_cancelled(j) || now_ms() - j->last_ms > SILENCE_MS;
+	return is_cancelled(j) || now_ms() - j->last_ms > j->silence_ms;
 }
 
 static int
@@ -654,6 +668,156 @@ run_http(Job *j)
 	if(!j->error) {
 		j->deliver = 1;
 	}
+	UNLOCK();
+}
+
+/* ---- part of a file, for the disks ---- */
+
+static size_t
+on_range_header(char *p, size_t size, size_t n, void *arg)
+{
+	Job	*j = arg;
+	char	line[200];
+	long long a, b, t;
+	size_t	k;
+
+	n *= size;
+	k = (n < sizeof(line) - 1) ? n : sizeof(line) - 1;
+	memcpy(line, p, k);
+	line[k] = 0;
+	if(!strncmp(line, "HTTP/", 5)) {	/* a redirect came before */
+		j->start = 0;
+		j->size = -1;
+		j->writable = -1;
+		j->status = 0;
+		sscanf(line, "%*s %d", &j->status);
+	} else if(line_is(line, "Content-Range")) {
+		if(sscanf(line + 14, " %*[Bb]ytes %lld-%lld/%lld", &a, &b,
+								&t) == 3) {
+			j->start = a;
+			j->size = t;
+		}
+	} else if(line_is(line, "Content-Length") && j->status == 200) {
+		sscanf(line + 15, "%lld", &j->size);
+	} else if(line_is(line, "X-CoGS-Writable")) {
+		sscanf(line + 16, "%d", &j->writable);
+	}
+	return n;
+}
+
+static size_t
+on_range_body(char *p, size_t size, size_t n, void *arg)
+{
+	Job	*j = arg;
+	size_t	room;
+
+	n *= size;
+	j->last_ms = now_ms();
+	if(j->op != 0x51 || (j->status != 206 && j->status != 200)) {
+		j->total += (word32)n;		/* an error page */
+		return (j->total <= WHOLE_MAX) ? n : 0;
+	}
+	if(j->status == 200 && !j->probe) {
+		return 0;			/* the whole file: no use */
+	}
+	room = (size_t)j->want - q_count(&j->out);
+	if(!q_put(&j->out, p, (n < room) ? n : room)) {
+		return 0;
+	}
+	return (n <= room) ? n : 0;
+}
+
+static CURLcode
+range_try(Job *j)
+{
+	struct curl_slist	*list = 0;
+	CURL	*c = j->curl;
+	CURLcode rc = CURLE_FAILED_INIT;
+	char	text[80], *url = 0;
+
+	if(c) {
+		g_curl->easy_reset(c);		/* keeps the connection */
+	} else {
+		j->curl = c = g_curl->easy_init();
+	}
+	if(!c || !common_options(j, c)) {
+		return rc;
+	}
+	j->out.rd = j->out.wr = 0;
+	j->total = 0;
+	j->status = 0;
+	j->size = -1;
+	j->writable = -1;
+	list = g_curl->slist_append(list, "Accept-Encoding: identity");
+	list = g_curl->slist_append(list,
+				"User-Agent: EmuBuddy/" GSPLUS_VERSION_STR);
+	list = g_curl->slist_append(list, "Accept:");
+	list = g_curl->slist_append(list, "Expect:");
+	if(j->op == 0x57) {
+		snprintf(text, sizeof(text), "Content-Range: bytes %lld-%lld/*",
+					j->offset, j->offset + j->want - 1);
+		list = g_curl->slist_append(list, text);
+		list = g_curl->slist_append(list,
+				"Content-Type: application/octet-stream");
+		g_curl->easy_setopt(c, CURLOPT_POST, 1L);
+		g_curl->easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)j->want);
+		g_curl->easy_setopt(c, CURLOPT_POSTFIELDS, (char *)j->body);
+		g_curl->easy_setopt(c, CURLOPT_CUSTOMREQUEST, "PUT");
+	} else {
+		snprintf(text, sizeof(text), "%lld-%lld", j->offset,
+						j->offset + j->want - 1);
+		g_curl->easy_setopt(c, CURLOPT_RANGE, text);
+		g_curl->easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+		g_curl->easy_setopt(c, CURLOPT_MAXREDIRS, 3L);
+	}
+	g_curl->easy_setopt(c, CURLOPT_HTTPHEADER, list);
+	g_curl->easy_setopt(c, CURLOPT_PATH_AS_IS, 1L);
+	g_curl->easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, (long)j->silence_ms);
+	g_curl->easy_setopt(c, CURLOPT_TIMEOUT_MS, VOL_TOTAL_MS);
+	g_curl->easy_setopt(c, CURLOPT_WRITEFUNCTION, on_range_body);
+	g_curl->easy_setopt(c, CURLOPT_WRITEDATA, j);
+	g_curl->easy_setopt(c, CURLOPT_HEADERFUNCTION, on_range_header);
+	g_curl->easy_setopt(c, CURLOPT_HEADERDATA, j);
+	g_curl->easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+	g_curl->easy_setopt(c, CURLOPT_XFERINFOFUNCTION, on_progress);
+	g_curl->easy_setopt(c, CURLOPT_XFERINFODATA, j);
+	j->last_ms = now_ms();
+	j->moved = 0;
+	rc = g_curl->easy_perform(c);
+	if(rc == CURLE_WRITE_ERROR && j->status == 200 && j->op == 0x51) {
+		rc = CURLE_OK;		/* stopped by on_range_body() */
+	}
+	if(rc == CURLE_OK) {
+		g_curl->easy_getinfo(c, CURLINFO_EFFECTIVE_URL, &url);
+		if(url && strlen(url) < sizeof(j->url)) {
+			strcpy(j->url, url);
+		}
+	}
+	g_curl->easy_reset(c);		/* it outlives the list and the job */
+	g_curl->slist_free_all(list);
+	return rc;
+}
+
+static void
+run_range(Job *j)
+{
+	CURLcode rc = range_try(j);
+	int	error;
+
+	/* a server that fell silent is asked once more, on a new connection */
+	if(rc == CURLE_ABORTED_BY_CALLBACK && j->op == 0x51 &&
+							!is_cancelled(j)) {
+		g_curl->easy_cleanup(j->curl);
+		j->curl = 0;
+		rc = range_try(j);
+	}
+	error = error_code(j->curl, rc);
+	if(rc != CURLE_OK && j->curl) {
+		g_curl->easy_cleanup(j->curl);
+		j->curl = 0;
+	}
+	LOCK();
+	j->error = error;
 	UNLOCK();
 }
 
@@ -815,6 +979,25 @@ ws_receive(Job *j, const byte *p, size_t n)
 	return -1;
 }
 
+/* What waits on a socket, without taking it: 1 bytes, 0 the other side's
+ * orderly close, -1 nothing, -2 the connection was reset */
+static int
+peek(curl_socket_t fd)
+{
+	char	c;
+	int	n = (int)recv(fd, &c, 1, MSG_PEEK);
+
+	if(n >= 0) {
+		return n;
+	}
+#ifdef _WIN32
+	return (WSAGetLastError() == WSAEWOULDBLOCK) ? -1 : -2;
+#else
+	return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ?
+								-1 : -2;
+#endif
+}
+
 /* Moves bytes both ways until one side closes; returns the reason */
 static int
 socket_loop(Job *j, CURL *c, curl_socket_t fd)
@@ -825,6 +1008,7 @@ socket_loop(Job *j, CURL *c, curl_socket_t fd)
 	CURLcode rc;
 	long long begin = now_ms(), close_ms = 0;
 	int	reason = -1, may_read, moved, cancel, closing, up;
+	int	waiting = -1;
 
 	for(;;) {
 		moved = 0;
@@ -867,6 +1051,9 @@ socket_loop(Job *j, CURL *c, curl_socket_t fd)
 		}
 		if(may_read && !close_ms) {
 			got = 0;
+			if(waiting != -2) {
+				waiting = peek(fd);
+			}
 			rc = g_curl->easy_recv(c, rbuf, sizeof(rbuf), &got);
 			if(rc == CURLE_OK && got) {
 				moved = 1;
@@ -882,6 +1069,14 @@ socket_loop(Job *j, CURL *c, curl_socket_t fd)
 			} else if(rc != CURLE_AGAIN) {
 				if(j->flags & CON_WS && !j->ws_up) {
 					return E_WS_UPGRADE;
+				}
+				/* Many servers close a TLS connection without
+				 * TLS's own goodbye. Some builds of libcurl
+				 * take that for an error; here it is a close
+				 * like any other, and only a reset is not. */
+				if(rc && (j->flags & CON_TLS) && (waiting == 0 ||
+					(waiting == -1 && peek(fd) == 0))) {
+					rc = CURLE_OK;
 				}
 				return rc ? E_CONN_REFUSED : 0;
 			}
@@ -1043,6 +1238,8 @@ job_thread(void *arg)
 	case 0x0b:	run_resolve(j);		break;
 	case 0x0c:	run_tcp_ping(j);	break;
 	case 0x10:	run_socket(j);		break;
+	case 0x51:
+	case 0x57:	run_range(j);		break;
 	default:	run_http(j);		break;
 	}
 	LOCK();
@@ -1066,6 +1263,9 @@ job_start(Job **ptr, Job *j)
 	int	ok;
 
 	j->refs = 2;
+	if(!j->silence_ms) {
+		j->silence_ms = SILENCE_MS;
+	}
 	LOCK();
 	g_threads++;
 	UNLOCK();
@@ -1109,6 +1309,9 @@ at_exit(void)
 	int	i, n = 1;
 
 	cogs_net_reset();
+	for(i = 0; i < COGS_UNITS; i++) {
+		cogs_net_range_drop(i);
+	}
 	for(i = 0; i < 150 && n; i++) {
 		LOCK();
 		n = g_threads;
@@ -1495,6 +1698,83 @@ cogs_net_tls_info(byte *buf)
 	return n;
 }
 
+int
+cogs_net_range(int unit, const char *url, long long offset, int len,
+						const byte *write, int probe)
+{
+	Job	*j;
+
+	if(!g_curl) {
+		return E_NOT_JOINED;
+	}
+	if(g_range[unit].job) {
+		return E_BUSY;
+	}
+	j = calloc(1, sizeof(*j));
+	if(!j) {
+		return E_INTERNAL;
+	}
+	j->op = write ? 0x57 : 0x51;
+	j->offset = offset;
+	j->want = len;
+	j->probe = probe;
+	j->silence_ms = VOL_SILENCE_MS;
+	snprintf(j->url, sizeof(j->url), "%s", url);
+	if(write) {
+		j->body = (byte *)copy_text(write, len);
+		if(!j->body) {
+			job_free(j);
+			return E_INTERNAL;
+		}
+	}
+	j->curl = g_range[unit].parked;
+	g_range[unit].parked = 0;
+	return job_start(&g_range[unit].job, j);
+}
+
+int
+cogs_net_range_done(int unit, Cogs_range *r)
+{
+	Job	*j = g_range[unit].job;
+	int	done;
+
+	if(!j) {
+		return 0;
+	}
+	LOCK();
+	done = j->done;
+	if(done) {
+		r->error = j->error;
+		r->status = j->status;
+		r->start = j->start;
+		r->total = j->size;
+		r->writable = j->writable;
+		r->data = j->out.buf;		/* rd is 0: nobody took any */
+		r->len = (int)q_count(&j->out);
+		memcpy(r->url, j->url, sizeof(r->url));
+		memset(&j->out, 0, sizeof(j->out));
+		g_range[unit].parked = j->curl;
+		j->curl = 0;
+	}
+	UNLOCK();
+	if(done) {
+		job_drop(&g_range[unit].job, 1);
+	}
+	return done;
+}
+
+void
+cogs_net_range_drop(int unit)
+{
+	Job	*j = g_range[unit].job;
+
+	job_drop(&g_range[unit].job, j && j->op == 0x51);
+	if(g_range[unit].parked) {
+		g_curl->easy_cleanup(g_range[unit].parked);
+		g_range[unit].parked = 0;
+	}
+}
+
 #else	/* built without libcurl: there is no network */
 
 int
@@ -1569,6 +1849,28 @@ cogs_net_tls_info(byte *buf)
 {
 	memset(buf, 0, 5);
 	return 5;
+}
+
+int
+cogs_net_range(int unit, const char *url, long long offset, int len,
+						const byte *write, int probe)
+{
+	(void)unit; (void)url; (void)offset; (void)len; (void)write;
+	(void)probe;
+	return E_NOT_JOINED;
+}
+
+int
+cogs_net_range_done(int unit, Cogs_range *r)
+{
+	(void)unit; (void)r;
+	return 0;
+}
+
+void
+cogs_net_range_drop(int unit)
+{
+	(void)unit;
 }
 
 #endif

@@ -110,6 +110,8 @@ usage(void)
 "                                 or 5788005.u33; looked for next to the IIgs ROM)\n"
 "  -pcflop1 <img> -pcflop2 <img>  PC disk images (.img, 360K / 720K) in the PC Transporter's\n"
 "                                 TransDrive 1 (5.25\") and TransDrive 2 (3.5\")\n"
+"  -cogs1 <address> ... -cogs8    disk images on a web server (http:// or https://), in the\n"
+"                                 drives of the CoGS card (-sl4 cogs); none = empty\n"
 "  -sc01 on | off                 the SC-01 on the Mockingboard (on when its ROM is found)\n"
 "  -fujinet on | off              FujiNet: its devices follow the hard disks of the hard disk\n"
 "                                 card; needs FujiNet-PC running on this computer\n"
@@ -665,6 +667,7 @@ emubuddy_cli(int *pargc, char ***pargv)
 				is(o, "-sc01rom") || is(o, "-sc01") || is(o, "-cgarom") ||
 				is(o, "-ceyes2pic") ||
 				is(o, "-pcflop1") || is(o, "-pcflop2") ||
+				!strncasecmp(o, "-cogs", 5) ||
 				is(o, "-fujinet") || is(o, "-fujinetport") ||
 				is(o, "-fujinetpc") ||
 				is(o, "-title") || is(o, "-profile") || is(o, "-quitshot") || is(o, "-screen"))) {
@@ -722,6 +725,20 @@ emubuddy_cli(int *pargc, char ***pargv)
 		} else if(is(o, "-ceyes2pic")) {
 			emit2("-g_ceyes2_picture", v);
 			check("picture", v);
+		} else if(!strncasecmp(o, "-cogs", 5)) {
+			n = o[5] ? atoi(o + 5) : 1;
+			if(n < 1 || n > 8) {
+				fprintf(stderr, "EmuBuddy: use -cogs1 to -cogs8\n");
+				return -1;
+			}
+			if(!is(v, "none") && strncasecmp(v, "http://", 7) &&
+					strncasecmp(v, "https://", 8)) {
+				fprintf(stderr, "EmuBuddy: %s needs a web address "
+					"(http:// or https://)\n", a);
+				return -1;
+			}
+			snprintf(buf, sizeof(buf), "-g_cogs_disk%d", n);
+			emit2(buf, is(v, "none") ? "" : v);
 		} else if(is(o, "-pcflop1") || is(o, "-pcflop2")) {
 			emit2(is(o, "-pcflop1") ? "-g_pct_flop1" : "-g_pct_flop2", v);
 			check("disk", v);

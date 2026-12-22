@@ -3,6 +3,7 @@
 #include "defc.h"
 #include "pathutil.h"
 #include "ui.h"
+#include "cogs.h"
 #include "bookmarks.h"
 #include "recent.h"
 #include "uthernet2.h"
@@ -72,7 +73,7 @@ enum {
 	CMD_PASTE = 45, CMD_COPY_SCREEN, CMD_CONTROLLERS, CMD_CAPTURE_MOUSE,
 	CMD_SIZE_1 = 50, CMD_SIZE_2, CMD_SIZE_3, CMD_SIZE_4,
 	CMD_SHOT_WIN = 55, CMD_RECORD, CMD_DROPDEST, CMD_SHOWSHARE, CMD_BRIDGE, CMD_BRIDGE_OFF, CMD_SKIN_IIGS, CMD_SKIN_SYS, CMD_INSTALL_RECEIVE, CMD_AUTOSHARE,
-	CMD_ABOUT = 40, CMD_PCT_SCREEN = 41,
+	CMD_ABOUT = 40, CMD_PCT_SCREEN = 41, CMD_COGS_DISKS = 42,
 	CMD_RECENT0 = 80,		/* 80..89 (60..64 are the bridge, skin and share commands) */
 	CMD_BM_MYSETUP = 70,		/* Bookmarks menu */
 	CMD_BM_ASK = 71,
@@ -85,7 +86,7 @@ enum {
 #define N_BM_MENU	40
 #define N_RECENT 10
 
-#define DISKS_FIXED	8
+#define DISKS_FIXED	9
 static UiMenuItem disks_items[DISKS_FIXED + 2 + N_RECENT] = {
 	{ "Drives Window", CMD_DRIVES, "F2", 0 },
 	{ "Open Disk Image...", CMD_OPEN_DISK, NULL, 0 },
@@ -94,6 +95,7 @@ static UiMenuItem disks_items[DISKS_FIXED + 2 + N_RECENT] = {
 	{ "Show Shared Folder", CMD_SHOWSHARE, NULL, 0 },
 	{ "Mount Shared Folder at Start", CMD_AUTOSHARE, NULL, 0 },
 	{ "Disk Browser", CMD_BROWSER, NULL, 0 },
+	{ "Network Disks (CoGS)...", CMD_COGS_DISKS, NULL, 0 },
 	{ "Eject All", CMD_EJECT_ALL, NULL, 0 },
 };
 /* Bookmarks: My Setup, then the bookmarks (filled at run time) */
@@ -669,6 +671,7 @@ app_command(int id)
 	case CMD_EJECT_ALL: ui_eject_all(); break;
 	case CMD_SHARE: ui_shared_folder_choose(); break;
 	case CMD_BROWSER: ui_browser_toggle(); break;
+	case CMD_COGS_DISKS: ui_cogs_toggle(); break;
 	case CMD_QUIT: {
 		SDL_Event q;
 
@@ -757,6 +760,8 @@ app_item_state(int id)
 					(g_ui_pause ? UI_MI_CHECKED : 0);
 	case CMD_DRIVES: return ui_drives_is_open() ? UI_MI_CHECKED : 0;
 	case CMD_BROWSER: return ui_browser_is_open() ? UI_MI_CHECKED : 0;
+	case CMD_COGS_DISKS: return ui_cogs_is_open() ? UI_MI_CHECKED :
+					g_cogs_slot ? 0 : UI_MI_DISABLED;
 	case CMD_SLOTS: return ui_slots_is_open() ? UI_MI_CHECKED : 0;
 	case CMD_PRINTER: return ui_printer_is_open() ? UI_MI_CHECKED : 0;
 	case CMD_CONTROLLERS: return ui_controllers_is_open() ? UI_MI_CHECKED : 0;
@@ -1222,6 +1227,7 @@ ui_app_init(SDL_Window *w, SDL_Renderer *r)
 	if(t && !strcmp(t, "printer")) app_command(CMD_PRINTER);
 	if(t && !strcmp(t, "controllers")) app_command(CMD_CONTROLLERS);
 	if(t && !strcmp(t, "browser")) app_command(CMD_BROWSER);
+	if(t && !strcmp(t, "cogs")) app_command(CMD_COGS_DISKS);
 	if(t && !strncmp(t, "bmask:", 6)) {	/* the switch question */
 		bm_request(strcmp(t + 6, "My Setup") ? t + 6 : "");
 	}

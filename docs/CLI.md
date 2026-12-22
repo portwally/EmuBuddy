@@ -35,11 +35,12 @@ Images: `.po .hdv .2mg .dsk .do .woz .dc .shk .sdk` and more.
 | `-sl2 <card>` | `modem`, `imagewriter`, `postscript`, `fujinet` (the FujiNet as a card of its own: the IIgs can start up from it, and it works next to the High-Speed SCSI Card), `none` (modem port) |
 | `-sl3 <card>` | `uthernet2`, `voc` (Video Overlay Card), `secondsight` (Second Sight VGA card), `ceyes2` (ComputerEyes/2 video digitizer; `computereyes` means the same), `ceyesgs` (Color ComputerEyes GS; `colorcomputereyes` means the same), `none` |
 | `-ceyes2pic <file>` | a PNG or BMP picture that the ComputerEyes cards scan instead of the camera |
-| `-sl4 <card>` | `mockingboard`, `phasor` (Applied Engineering's Phasor: four sound chips), `uthernet2`, `pctransporter` (Applied Engineering's PC Transporter, an IBM PC on a card; see `-cgarom` and `-pcflop1`), `cogs` (the CoGS network card; in progress: web, sockets and TLS work, network disks and music don't yet; its settings are kept only with `-save` or in a bookmark), `none` |
+| `-sl4 <card>` | `mockingboard`, `phasor` (Applied Engineering's Phasor: four sound chips), `uthernet2`, `pctransporter` (Applied Engineering's PC Transporter, an IBM PC on a card; see `-cgarom` and `-pcflop1`), `cogs` (the CoGS network card; in progress: web, sockets, TLS and network disks work, music doesn't yet; see `-cogs1`; its settings are kept only with `-save` or in a bookmark), `none` |
 | `-mbspeech <n>` | speech chips (SSI-263) on the Mockingboard or Phasor: `0`, `1` (default) or `2` |
 | `-sc01rom <file>` | ROM of the Votrax SC-01 speech chip (`sc01a.bin`, or MAME's `votrax.zip`) |
 | `-cgarom <file>` | The PC Transporter's CGA character ROM (IBM's `5788005.u33`, or MAME's `cga.zip`); looked for next to the IIgs ROM. Without it, the IIgs's characters stand in |
 | `-pcflop1 <img>`, `-pcflop2 <img>` | PC disk images (`.img`, raw sectors: 160K-360K, or 720K) in the PC Transporter's TransDrive 1 (5.25") and TransDrive 2 (3.5"); also in the Drives window when the card is plugged in |
+| `-cogs1 <address>` ... `-cogs8 <address>` | disk images in ProDOS order on a web server (`http://` or `https://`) in the drives of the CoGS card; `none` empties one. Also in Disks > Network Disks (CoGS). The server must be able to send parts of a file (byte ranges). Read only unless it is a CoGS share that allows writing. Slot 4 must be "Your Card" in the IIgs Control Panel; to start up from drive 1, set Startup to slot 4 |
 | `-sc01 on\|off` | the SC-01 on the Mockingboard or Phasor (on when its ROM is found) |
 | `-sl7 <card>` | `hd` (the Hard Disk Card; `scsi` and `cffa2` mean the same), `hsscsi` (Apple II High-Speed SCSI Card), `none` |
 

@@ -248,6 +248,8 @@ void	ui_printer_toggle(void);
 int	ui_printer_is_open(void);
 SDL_Renderer *ui_renderer(void);
 int	ui_slots_is_open(void);
+void	ui_cogs_toggle(void);		/* Network Disks (ui_cogs.c) */
+int	ui_cogs_is_open(void);
 void	ui_drives_init(void);
 void	ui_drives_tick(void);		/* once per frame */
 void	ui_drives_toggle(void);

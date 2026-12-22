@@ -14,6 +14,7 @@
 #endif
 #include "../slotcard.h"
 #include "../cogs.h"
+#include "../cogs_vol.h"
 #include "../cogs_net.h"
 
 typedef unsigned char byte;
@@ -47,6 +48,11 @@ cfg_file_update_ptr(char **strptr, const char *str, int need_update)
 {
 	(void)need_update;
 	*strptr = strdup(str);
+}
+
+void
+cogs_sp_reset(void)		/* cogs_sp.c needs the whole emulator */
+{
 }
 
 #define CHECK(c)	check((c) != 0, #c, __LINE__)
@@ -168,7 +174,13 @@ test_registers(void)
 	CHECK(rd(8) == 0xa5);
 	wr(8, 1);
 	CHECK(rd(8) == 0);
-	CHECK(g_card->rom_read(1, g_now) != 0x20);	/* not a disk */
+	/* the slot ROM: a disk with SmartPort */
+	CHECK(g_card->rom_read(1, g_now) == 0x20 &&
+		g_card->rom_read(3, g_now) == 0 &&
+		g_card->rom_read(5, g_now) == 3 &&
+		g_card->rom_read(7, g_now) == 0 &&
+		g_card->rom_read(0xff, g_now) == 0x80 &&
+		g_card->rom_read(0xfb, g_now) == 0x80);
 
 	/* the count, the wide window and its guard */
 	frame(0, 0, 0);
@@ -328,7 +340,7 @@ test_frames(void)
 	/* a disk command says which handle and block it was */
 	hex("0302010000", b);
 	frame(0x51, b, 5);
-	CHECK(get() == 0xd1 && g_len == 6 && g_buf[0] == 3 && g_buf[1] == 11 &&
+	CHECK(get() == 0xd1 && g_len == 6 && g_buf[0] == 3 && g_buf[1] == 16 &&
 						get32(g_buf + 2) == 0x102);
 }
 
@@ -936,6 +948,19 @@ test_echo(int flags, const char *host, int port)
 	CHECK(event2(0x92, 0, 0));
 	send_text(0, bye, 3);
 	CHECK(error_code() == 8);
+	if(!(flags & 8)) {
+		/* with TLS's goodbye; and a reset, which is not orderly */
+		connect_to(0, flags, host, port);
+		CHECK(event2(0x90, 0, 0));
+		send_text(0, "goodbye", 7);
+		acks = 1;
+		CHECK(receive(0, 7, &acks) && event2(0x92, 0, 0));
+		connect_to(0, flags, host, port);
+		CHECK(event2(0x90, 0, 0));
+		send_text(0, "reset", 5);
+		acks = 1;
+		CHECK(receive(0, 5, &acks) && event2(0x92, 0, 4));
+	}
 	/* we close; the socket can be used again at once */
 	connect_to(0, flags, host, port);
 	CHECK(event2(0x90, 0, 0));
@@ -1107,6 +1132,399 @@ test_break(void)
 	SLEEP_MS(20);
 }
 
+/* ---- disks ---- */
+
+static char	g_url[300];
+
+static const char *
+disk(const char *path)
+{
+	snprintf(g_url, sizeof(g_url), "http://127.0.0.1:%d/disk/%s",
+							g_http_port, path);
+	return g_url;
+}
+
+static int
+asked(const char *path)		/* how often the server was asked for it */
+{
+	char	url[200];
+
+	snprintf(url, sizeof(url), "/asked/%s", path);
+	http(3, 0, "GET", url, "", 0, 0);
+	if(http_end(3) != 0) {
+		return -1;
+	}
+	g_body[g_body_len] = 0;
+	return atoi((char *)g_body);
+}
+
+static void
+tell(const char *path)
+{
+	http(3, 0, "GET", path, "", 0, 0);
+	CHECK(http_end(3) == 0);
+}
+
+static int
+vol_open(int handle, const char *url)	/* the result; blocks in g_buf + 2 */
+{
+	byte	b[300];
+	int	n = (int)strlen(url);
+
+	b[0] = (byte)handle;
+	b[1] = 0;
+	b[2] = (byte)n;
+	memcpy(b + 3, url, (size_t)n);
+	frame(0x50, b, 3 + n);
+	return (get_wait() == 0xd0 && g_len == 6 && g_buf[0] == handle) ?
+							g_buf[1] : -1;
+}
+
+static void
+ask_block(int handle, int block, int flags)
+{
+	byte	b[6];
+
+	b[0] = (byte)handle;
+	b[1] = (byte)block;
+	b[2] = (byte)(block >> 8);
+	b[3] = (byte)(block >> 16);
+	b[4] = 0;
+	b[5] = (byte)flags;
+	frame(0x51, b, flags < 0 ? 5 : 6);
+}
+
+static int
+is_block(const byte *p, int block)
+{
+	int	i;
+
+	for(i = 0; i < 512; i++) {
+		if(p[i] != (byte)(block * 3 + block / 256 + i)) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int
+vol_read(int handle, int block)		/* 0 and the right data, or the code */
+{
+	ask_block(handle, block, -1);
+	if(get_wait() != 0xd1 || g_buf[0] != handle ||
+					(int)get32(g_buf + 2) != block) {
+		return -1;
+	}
+	if(g_buf[1]) {
+		return g_len == 6 ? g_buf[1] : -2;
+	}
+	return (g_len == 518 && is_block(g_buf + 6, block)) ? 0 : -3;
+}
+
+static int
+vol_write(int handle, int block, const byte *data)
+{
+	byte	b[517];
+
+	b[0] = (byte)handle;
+	b[1] = (byte)block;
+	b[2] = (byte)(block >> 8);
+	b[3] = b[4] = 0;
+	memcpy(b + 5, data, 512);
+	frame(0x57, b, 517);
+	return (get_wait() == 0xd7 && g_len == 6 && g_buf[0] == handle &&
+			(int)get32(g_buf + 2) == block) ? g_buf[1] : -1;
+}
+
+static int
+vol_simple(int op, int arg)		/* a command with one byte */
+{
+	byte	b = (byte)arg;
+
+	frame(op, &b, 1);
+	return (get_wait() == (op | 0x80)) ? 0 : -1;
+}
+
+static int
+vol_stat(int handle)		/* blocks, + 1000000 when read only; -code */
+{
+	if(vol_simple(0x5b, handle) || g_len != 7 || g_buf[0] != handle) {
+		return -1000;
+	}
+	return g_buf[1] ? -g_buf[1] :
+			(int)get32(g_buf + 2) + (g_buf[6] ? 1000000 : 0);
+}
+
+static int
+mount_set(int unit, const char *url)
+{
+	byte	b[300];
+	int	n = (int)strlen(url);
+
+	b[0] = (byte)unit;
+	b[1] = (byte)n;
+	memcpy(b + 2, url, (size_t)n);
+	frame(0x55, b, 2 + n);
+	return (get_wait() == 0xd5 && g_len == 1) ? g_buf[0] : -1;
+}
+
+static int
+mount_is(int unit, const char *url)
+{
+	return vol_simple(0x56, unit) == 0 && g_buf[0] == 0 &&
+		g_buf[1] == unit && g_buf[2] == strlen(url) &&
+		!memcmp(g_buf + 3, url, strlen(url));
+}
+
+static int
+switched(int unit)
+{
+	return (vol_simple(0x58, unit) == 0 && g_buf[0] == 0) ? g_buf[2] : -1;
+}
+
+static void
+test_volumes(void)
+{
+	byte	data[512];
+	char	first[300];
+	int	i, n, count;
+
+	/* handles, sizes and formats */
+	CHECK(vol_stat(3) == -16 && vol_read(3, 0) == 16);
+	CHECK(vol_open(3, disk("rw/raw.po")) == 0 && get32(g_buf + 2) == 300);
+	CHECK(vol_stat(3) == 300);
+	CHECK(vol_read(3, 0) == 0 && vol_read(3, 299) == 0);
+	CHECK(vol_read(3, 300) == 17 && vol_read(3, 0x10000) == 17);
+	CHECK(vol_open(0, disk("rw/a.2mg")) == 0 && get32(g_buf + 2) == 80);
+	CHECK(vol_read(0, 0) == 0 && vol_read(0, 79) == 0);
+	CHECK(vol_open(1, disk("rw/lies.2mg")) == 0 && get32(g_buf + 2) == 80);
+	CHECK(vol_read(1, 79) == 0);
+	CHECK(vol_open(1, disk("rw/part.2mg")) == 0 && get32(g_buf + 2) == 70);
+	CHECK(vol_read(1, 69) == 0 && vol_read(1, 70) == 17);
+	CHECK(vol_open(1, disk("rw/dos.2mg")) == 11);
+	CHECK(vol_open(1, disk("rw/tiny")) == 12);
+	CHECK(vol_open(1, disk("rw/none.po")) == 12);
+	CHECK(vol_open(1, disk("rw/big.po")) == 0 && get32(g_buf + 2) == 65535);
+	CHECK(vol_stat(1) == 65535);
+	CHECK(vol_open(1, "file:///etc/hosts") == 11);
+	CHECK(vol_open(1, "http://a b/") == 10);
+	snprintf(first, sizeof(first), "http://127.0.0.1:%d/x", g_closed_port);
+	CHECK(vol_open(1, first) == 4);
+	CHECK(vol_read(0, 5) == 0);		/* the others are still there */
+
+	/* reading ahead: one request for 32 blocks, then more at a time */
+	count = asked("rw/raw.po");
+	for(i = 32; i < 256; i++) {
+		CHECK(vol_read(3, i) == 0);
+	}
+	n = asked("rw/raw.po") - count;
+	CHECK(n == 2);
+	count = rd(9);
+	CHECK(vol_read(3, 40) == 0 && rd(9) == ((count + 1) & 0xff));
+
+	/* the registers */
+	wr(0xd, 3);
+	CHECK(rd(0xf) == 0x80 && rd(0xd) == (300 & 0xff) && rd(0xe) == 1);
+	wr(0xd, 5);
+	CHECK(rd(0xf) == 0 && rd(0xd) == 0);
+	wr(0xd, 8);
+	CHECK(rd(0xf) == 0);
+
+	/* the block window */
+	ask_block(3, 7, 1);
+	CHECK(get_wait() == 0xd1 && g_len == 6 && g_buf[1] == 0);
+	CHECK(g_card->exp_read(0, g_now) == 0xff);
+	wr(4, 0x80);
+	for(i = 0; i < 512; i++) {
+		data[i] = (byte)g_card->exp_read(i, g_now);
+	}
+	CHECK(is_block(data, 7));
+	wr(4, 0x40);
+	CHECK(g_card->exp_read(5, g_now) == 0xff);
+	wr(4, 0x80);
+	for(i = 0; i < 511; i++) {
+		g_card->exp_write(i, 0x33, g_now);
+	}
+	wr(4, 0x40);
+	frame(0x57, "\3\7\0\0\0\1", 6);
+	CHECK(get_wait() == 0xd7 && g_len == 6 && g_buf[1] == 19);
+	wr(4, 0x80);
+	for(i = 0; i < 512; i++) {
+		g_card->exp_write(i, (unsigned)i >> 1, g_now);
+	}
+	frame(0x57, "\3\7\0\0\0\1", 6);
+	CHECK(get_wait() == 0xd7 && g_buf[1] == 0);
+
+	/* writing: the cache and the server both have it */
+	ask_block(3, 7, -1);
+	CHECK(get_wait() == 0xd1 && g_len == 518 && g_buf[6 + 100] == 50);
+	CHECK(vol_simple(0x52, 3) == 0 && g_len == 2 && g_buf[1] == 0);
+	CHECK(vol_stat(3) == -16);
+	CHECK(vol_open(3, disk("rw/raw.po")) == 0);
+	ask_block(3, 7, -1);
+	CHECK(get_wait() == 0xd1 && g_len == 518 && g_buf[6 + 100] == 50);
+	CHECK(vol_read(3, 6) == 0 && vol_read(3, 8) == 0);
+	for(i = 0; i < 512; i++) {
+		data[i] = (byte)(7 * 3 + i);
+	}
+	CHECK(vol_write(3, 7, data) == 0 && vol_read(3, 7) == 0);
+	memset(data, 1, sizeof(data));
+	CHECK(vol_write(0, 79, data) == 0);	/* 2IMG: behind the header */
+	CHECK(vol_open(0, disk("rw/a.2mg")) == 0 && vol_read(0, 78) == 0);
+	ask_block(0, 79, -1);
+	CHECK(get_wait() == 0xd1 && g_buf[1] == 0 && g_buf[6] == 1);
+	CHECK(vol_write(3, 300, data) == 17);
+
+	/* and where that is not allowed, without asking the server */
+	CHECK(vol_open(2, disk("ro/raw.po")) == 0 && vol_stat(2) == 1000300);
+	CHECK(vol_open(1, disk("plain/raw.po")) == 0 && vol_stat(1) == 1000300);
+	count = asked("plain/raw.po");
+	CHECK(vol_write(1, 3, data) == 11 && asked("plain/raw.po") == count);
+	CHECK(vol_open(1, disk("rw/locked.2mg")) == 0 && vol_stat(1) == 1000080);
+	CHECK(vol_open(1, disk("refuse/raw.po")) == 0 && vol_stat(1) == 300);
+	CHECK(vol_write(1, 3, data) == 11 && vol_stat(1) == 1000300);
+	count = asked("refuse/raw.po");
+	CHECK(vol_write(1, 3, data) == 11 && asked("refuse/raw.po") == count);
+	CHECK(vol_read(1, 3) == 0);
+	/* the share is locked and unlocked while in use */
+	CHECK(vol_open(1, disk("rw/raw.po")) == 0 && switched(2) == 0);
+	tell("/lock/1");
+	CHECK(vol_read(1, 0) == 0 && vol_stat(1) == 1000300 && switched(2) == 1);
+	tell("/lock/0");
+	CHECK(vol_read(1, 40) == 0 && vol_stat(1) == 300 && switched(2) == 1);
+
+	/* servers of all kinds */
+	CHECK(vol_open(1, disk("whole/raw.po")) == 0 && get32(g_buf + 2) == 300);
+	CHECK(vol_read(1, 0) == 11);
+	cogs_vol_text(1, first, sizeof(first));
+	CHECK(!strcmp(first, "no ranges on server"));
+	CHECK(vol_open(1, disk("moved/raw.po")) == 0);
+	CHECK(vol_read(1, 0) == 0 && vol_read(1, 100) == 0);
+	CHECK(asked("moved/raw.po") == 1);	/* the way is remembered */
+	CHECK(vol_open(1, disk("signed/raw.po")) == 0);
+	CHECK(vol_read(1, 0) == 0 && vol_read(1, 100) == 0);
+	CHECK(asked("signed/raw.po") == 2);	/* and asked for again */
+	CHECK(vol_open(1, disk("rw/grow.po")) == 0 && vol_read(1, 0) == 0);
+	tell("/grow/grow.po");
+	CHECK(vol_read(1, 0) == 0);
+	CHECK(vol_read(1, 64) == 16 && switched(2) == 1);
+	CHECK(vol_stat(1) == -16);
+	CHECK(mount_set(2, disk("rw/grow.po")) == 0 && vol_read(1, 0) == 0);
+	tell("/grow/grow.po");
+	CHECK(switched(2) == 1 && vol_read(1, 64) == 12 && switched(2) == 1);
+	CHECK(vol_stat(1) == 102 && vol_read(1, 64) == 0);
+	CHECK(mount_set(2, "") == 0);
+
+	/* a slow server holds up nobody else */
+	CHECK(vol_open(1, disk("slow/raw.po")) == 0);
+	ask_block(1, 0, -1);
+	frame(0, 0, 0);
+	CHECK(is_ping());
+	CHECK(vol_read(0, 0) == 0);
+	ask_block(1, 1, -1);			/* one at a time per disk */
+	CHECK(get() == 0xd1 && g_len == 6 && g_buf[1] == 15);
+	CHECK(get_wait() == 0xd1 && g_len == 518 && is_block(g_buf + 6, 0));
+	ask_block(1, 64, -1);			/* taken away meanwhile */
+	frame(0x52, "\1", 1);
+	CHECK(get() == 0xd2 && get_wait() == 0xd1 && g_buf[1] == 16);
+	CHECK(vol_open(1, disk("slow/raw.po")) == 0);
+	ask_block(1, 0, -1);			/* a reset ends the command, */
+	wr(4, 1);
+	CHECK(rd(1) == IDLE);
+	SLEEP_MS(600);
+	CHECK(rd(1) == IDLE);
+	count = asked("slow/raw.po");		/* not the disk */
+	CHECK(vol_read(1, 0) == 0 && asked("slow/raw.po") == count);
+
+	/* more blocks than the FIFO holds: each comes whole and in order */
+	for(i = 0; i < 8; i++) {
+		CHECK(vol_open(i, disk("rw/raw.po")) == 0);
+		CHECK(vol_read(i, 0) == 0);
+	}
+	for(n = 0; n < 6; n++) {
+		for(i = 0; i < 8; i++) {
+			ask_block(i, n, -1);
+		}
+		for(i = 0; i < 8; i++) {
+			CHECK(get_wait() == 0xd1 && g_len == 518 &&
+						is_block(g_buf + 6, n));
+		}
+	}
+
+#ifdef VOL_SILENCE_MS			/* built with a short one, not 8 s */
+	CHECK(vol_open(1, disk("mute/raw.po")) == 0);
+	CHECK(vol_read(1, 64) == 0);		/* the second try */
+	CHECK(asked("mute/raw.po") == 3);
+#endif
+
+	/* stored addresses */
+	for(i = 0; i < 8; i++) {
+		CHECK(vol_simple(0x52, i) == 0);
+	}
+	wr(4, 1);
+	strcpy(first, disk("rw/raw.po"));
+	CHECK(mount_is(3, ""));
+	CHECK(mount_set(3, first) == 0 && mount_is(3, first));
+	CHECK(mount_set(4, first) == 20 && mount_is(4, ""));
+	CHECK(mount_set(3, first) == 0);
+	CHECK(mount_set(9, first) == 10 && mount_set(0, first) == 10);
+	CHECK(mount_set(4, "ftp://x/y") == 11);
+	CHECK(switched(3) == 1 && switched(3) == 0);
+	CHECK(vol_read(2, 1) == 0 && vol_stat(2) == 300);
+	CHECK(mount_set(3, disk("rw/part.2mg")) == 0 && vol_stat(2) == 70);
+	CHECK(mount_set(3, "") == 0 && vol_stat(2) == -16);
+	snprintf((char *)data, sizeof(data), "%c%s", (int)strlen(first), first);
+	frame(0x53, data, 1 + (int)strlen(first));
+	CHECK(get_wait() == 0xd3 && g_len == 1 && g_buf[0] == 0);
+	frame(0x54, 0, 0);
+	CHECK(get_wait() == 0xd4 && g_buf[0] == strlen(first) &&
+				!memcmp(g_buf + 1, first, g_buf[0]));
+	CHECK(mount_is(1, first) && vol_read(0, 2) == 0);
+	/* the look that a start-up takes also answers the first call */
+	CHECK(mount_set(8, disk("slow/none.po")) == 0);
+	CHECK(vol_stat(7) == -12 && asked("slow/none.po") == 1);
+	CHECK(mount_set(8, "") == 0);
+	/* settings that are changed from outside (a bookmark) */
+	g_cogs_disk[0] = strdup(disk("rw/part.2mg"));
+	CHECK(vol_stat(0) == 70 && switched(1) == 1);
+
+	/* Eject: another call after it, and the disk is gone for good */
+	CHECK(mount_set(2, first) == 0 && vol_stat(1) == 300);
+	CHECK(vol_simple(0x69, 1) == 0 && g_len == 2 && g_buf[0] == 0);
+	CHECK(vol_simple(0x69, 2) == 0 && g_len == 2 && g_buf[1] == 2);
+	wr(0xd, 1);
+	CHECK(rd(0xf) == 0);
+	CHECK(g_cogs_disk[0][0] && g_cogs_disk[1][0]);
+	/* a new start first: it was Shut Down, and they come back */
+	frame(0x6a, "\0", 1);
+	CHECK(vol_stat(1) == 300 && vol_stat(0) == 70);
+	CHECK(vol_simple(0x69, 2) == 0);
+	g_card->reset();
+	CHECK(vol_stat(1) == 300);
+	CHECK(vol_simple(0x69, 2) == 0);
+	CHECK(vol_stat(1) == -16 && !g_cogs_disk[1][0] && mount_is(1, g_url));
+	CHECK(vol_simple(0x69, 9) == 0 && g_buf[0] == 10);
+
+	/* nothing left over when the card goes in the middle of it all */
+	for(i = 0; i < 30; i++) {
+		mount_set(1 + i % 8, disk(i & 1 ? "slow/raw.po" : "rw/raw.po"));
+		ask_block(i % 8, i, -1);
+		SLEEP_MS(i % 5);
+		if(i % 10 == 9) {
+			cogs_attach(0);
+			cogs_attach(4);
+		} else if(i % 3 == 0) {
+			wr(4, 1);
+		}
+	}
+	for(i = 0; i < 8; i++) {
+		g_cogs_disk[i] = "";
+	}
+	cogs_attach(0);
+	cogs_attach(4);
+	CHECK(rd(1) == IDLE && vol_stat(0) == -16);
+}
+
 /* test_cogs web <https address>: one page and one TLS socket from outside */
 static int
 test_web(const char *url)
@@ -1166,6 +1584,10 @@ main(int argc, char **argv)
 			test_sockets();
 			test_tools();
 			test_break();
+			wr(4, 1);
+			test_volumes();
+			/* one under way for the end of the program */
+			mount_set(1, disk("slow/raw.po"));
 		}
 	} else {
 		cogs_attach(0);

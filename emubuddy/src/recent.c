@@ -211,7 +211,8 @@ list_note(int kind, const char *ref_in, long t)
 static const char *g_sig_keys[] = { "rom", "ramsize", "sl1", "sl2", "sl3",
 	"sl4", "sl7", "mbspeech", "fujinet", "hsscsirom", "flop1", "flop2",
 	"flop3", "flop4", "hard1", "hard2", "hard3", "hard4", "hard5", "hard6",
-	"hard7", "pcflop1", "share", NULL };
+	"hard7", "pcflop1", "cogs1", "cogs2", "cogs3", "cogs4", "cogs5",
+	"cogs6", "cogs7", "cogs8", "share", NULL };
 
 static int
 same_machine(const Profile *a, const Profile *b)

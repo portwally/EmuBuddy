@@ -10,6 +10,7 @@
 
 #include "defc.h"
 #include "fujinet.h"
+#include "cogs.h"
 
 extern int Verbose;
 extern int Halt_on;
@@ -331,6 +332,10 @@ do_c70d(word32 arg0)
 	int	i;
 
 	slot = (engine.kpc >> 8) & 7;
+	if(cogs_here(slot)) {
+		cogs_sp_call(2);	/* EmuBuddy: the CoGS card */
+		return;
+	}
 	set_memory_c(0x7f8, 0xc0 | slot, 1);
 
 	if((engine.psr & 0x100) == 0) {
@@ -723,6 +728,10 @@ do_c70a(word32 arg0)
 	int	ret, slot;
 
 	slot = (engine.kpc >> 8) & 7;
+	if(cogs_here(slot)) {
+		cogs_sp_call(1);	/* EmuBuddy: the CoGS card */
+		return;
+	}
 	set_memory_c(0x7f8, 0xc0 | slot, 1);
 
 	cmd = get_memory_c((engine.direct + 0x42) & 0xffff);
@@ -1116,6 +1125,10 @@ do_c700(word32 ret)
 	dbg_log_info(g_cur_dfcyc, 0, 0, 0xc700);
 
 	slot = (engine.kpc >> 8) & 7;
+	if(cogs_here(slot)) {
+		cogs_sp_call(0);	/* EmuBuddy: the CoGS card */
+		return;
+	}
 	if(smartport_fujinet_card(slot)) {
 		/* EmuBuddy: start up from FujiNet's first disk. Without one
 		 * (or without FujiNet-PC) the IIgs goes on with the next slot,

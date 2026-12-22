@@ -22,6 +22,10 @@
 #define E_NO_RETAINED	13
 #define E_JSON_NOPATH	14
 #define E_BUSY		15
+#define E_VOL_NOMOUNT	16
+#define E_VOL_RANGE	17
+#define E_WIN_SHORT	19
+#define E_VOL_DUP	20
 #define E_WS_UPGRADE	23
 
 #define COGS_SOCKETS	4
@@ -58,6 +62,29 @@ int	cogs_net_active(void);		/* how many sockets are in use */
 const unsigned char *cogs_net_retained(int sock, int *len);
 /* The payload of the TLS_INFO reply (at most 200 bytes); returns its length */
 int	cogs_net_tls_info(unsigned char *buf);
+
+/* Part of a file on a web server, for the disks (cogs_vol.c). Each of the
+ * COGS_UNITS disks has one request at a time and keeps its connection. */
+#define COGS_UNITS	8
+#define COGS_URL_MAX	4096	/* redirects can lead to very long ones */
+typedef struct Cogs_range {
+	int	error;		/* 0, or a code when there was no answer */
+	int	status;		/* HTTP status */
+	long long start;	/* where the data begins, and the size of the */
+	long long total;	/*  whole file; -1 = the server did not say */
+	int	writable;	/* X-CoGS-Writable: 0 or 1, -1 = not sent */
+	unsigned char *data;	/* to be freed by the caller; may be 0 */
+	int	len;
+	char	url[COGS_URL_MAX];	/* after redirects */
+} Cogs_range;
+/* Asks for len bytes from offset on; write: stores data there. With probe a
+ * server that sends the whole file is good enough. Returns 0 or a code. */
+int	cogs_net_range(int unit, const char *url, long long offset, int len,
+				const unsigned char *write, int probe);
+/* 1 = that has ended and *r is filled in; 0 = not yet, or nothing asked */
+int	cogs_net_range_done(int unit, Cogs_range *r);
+/* Forgets the request and the connection. A write still reaches the server. */
+void	cogs_net_range_drop(int unit);
 
 /* from cogs.c: random bytes of the system */
 void	cogs_random(unsigned char *p, int n);

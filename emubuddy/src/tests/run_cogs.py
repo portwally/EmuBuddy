@@ -34,7 +34,7 @@ class Web(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
     def do_GET(self):
         p = self.path
-        size = int(p.split("/")[2]) if p.count("/") == 2 else 0
+        size = int(p.split("/")[2]) if p.count("/") == 2 and p.split("/")[2].isdigit() else 0
         if p == "/hello":
             self.answer(200, b"Hello, IIgs")
         elif p == "/chunked":
@@ -46,6 +46,16 @@ class Web(http.server.BaseHTTPRequestHandler):
                 self.wfile.flush()
                 time.sleep(0.02)
             self.wfile.write(b"0\r\nX-Trailer: yes\r\n\r\n")
+        elif p.startswith("/disk/"):
+            self.get_blocks()
+        elif p.startswith("/asked/"):
+            self.answer(200, str(Web.asked.get(p[7:], 0)).encode())
+        elif p.startswith("/lock/"):
+            Web.locked = size == 1
+            self.answer(200)
+        elif p.startswith("/grow/"):
+            DISKS[p[6:]] += bytes(512)
+            self.answer(200)
         elif p == "/until-close":
             self.send_response(200)
             self.end_headers()
@@ -88,7 +98,64 @@ class Web(http.server.BaseHTTPRequestHandler):
             self.websocket()
         else:
             self.answer(404, b"no such page")
-    do_HEAD = do_POST = do_PUT = do_GET
+    do_HEAD = do_POST = do_GET
+    def do_PUT(self):
+        if self.path.startswith("/disk/"):
+            self.put_blocks()
+        else:
+            self.do_GET()
+    def disk(self):
+        """/disk/<kind>/<image>. The kind says what the server is like:
+           rw, ro: a share; plain: any web server; refuse: a share that then won't; whole: knows no ranges;
+           moved: redirects to rw; signed: to an address that is good for two requests; slow; mute: falls
+           silent on every second request for data"""
+        kind, name = self.path.split("/")[2:4]
+        with Web.lock:
+            key = kind + "/" + name
+            Web.asked[key] = Web.asked.get(key, 0) + 1
+            n = Web.asked[key]
+        return kind, name, n
+    asked, locked = {}, False
+    def get_blocks(self):
+        kind, name, n = self.disk()
+        if kind == "moved":
+            return self.answer(302, Location="/disk/rw/" + name)
+        if kind == "signed":
+            return self.answer(302, Location="/disk/ticket%d/%s" % (n, name))
+        if kind.startswith("ticket") and n > 2:
+            return self.answer(403, b"too late")
+        if name not in DISKS:
+            return self.answer(404, b"no such disk")
+        d = DISKS[name]
+        a, b = 0, len(d) - 1
+        r = self.headers.get("Range")
+        if r:
+            a, b = r.split("=")[1].split("-")
+            a, b = int(a), min(int(b), len(d) - 1)
+        if kind == "slow":
+            time.sleep(0.4)
+        if kind == "mute" and a and n % 2 == 0:
+            time.sleep(6)
+            self.close_connection = True
+            return
+        extra = {}
+        if kind in ("rw", "refuse", "slow"):
+            extra["X-CoGS-Writable"] = "0" if Web.locked else "1"
+        elif kind == "ro":
+            extra["x-cogs-writable"] = "0"
+        if not r or kind == "whole":
+            return self.answer(200, bytes(d), **extra)
+        self.answer(206, bytes(d[a:b + 1]), **{"Content-Range": "bytes %d-%d/%d" % (a, b, len(d))}, **extra)
+    def put_blocks(self):
+        kind, name, n = self.disk()
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if kind not in ("rw", "slow"):
+            return self.answer(403, b"no")
+        a, b = self.headers["Content-Range"].split()[1].split("/")[0].split("-")
+        assert int(b) - int(a) + 1 == len(body) == 512
+        assert self.headers["Content-Range"].startswith("bytes ") and self.headers["Content-Range"].endswith("/*")
+        DISKS[name][int(a):int(b) + 1] = body
+        self.answer(200, b"stored")
     def websocket(self):
         """Echoes in frames of its own sizes, with pings and pongs in between"""
         self.wfile.write(b"HTTP/1.1 101 Switching\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
@@ -129,8 +196,32 @@ class Echo(socketserver.BaseRequestHandler):
                 while True:
                     self.request.sendall(bytes(65536))
             self.request.sendall(d)
+            if d.endswith(b"reset"):        # no orderly close: a reset
+                time.sleep(0.1)
+                self.request.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+                self.request.close()
+                return
+            if d.endswith(b"goodbye") and isinstance(self.request, ssl.SSLSocket):
+                try:
+                    self.request.unwrap()   # TLS's own goodbye; "bye" goes without
+                except OSError:
+                    pass
+                return
             if d.endswith(b"bye"):
                 return
+
+def blocks(n):                          # byte i of block b, as in test_cogs.c
+    return bytes((b * 3 + b // 256 + i) & 255 for b in range(n) for i in range(512))
+
+def twoimg(data, order=1, count=None, flags=0):
+    n = len(data) // 512 if count is None else count
+    return struct.pack("<4s4sHHIIIII", b"2IMG", b"test", 64, 1, order, flags, n, 64, len(data)) + bytes(32) + data
+
+DISKS = {k: bytearray(v) for k, v in {
+    "raw.po": blocks(300) + bytes(100), "a.2mg": twoimg(blocks(80)), "lies.2mg": twoimg(blocks(80), count=5000),
+    "part.2mg": twoimg(blocks(80), count=70), "dos.2mg": twoimg(blocks(80), order=0),
+    "locked.2mg": twoimg(blocks(80), flags=0x80000000), "tiny": b"x" * 100, "grow.po": blocks(100),
+    "big.po": bytes(65536 * 512)}.items()}
 
 BIG = bytes((i * 7 + i // 256) & 255 for i in range(2500000))
 

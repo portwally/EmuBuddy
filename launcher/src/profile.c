@@ -302,6 +302,14 @@ profile_build_args(const Profile *p, const char *exe, const char *cfgdir,
 	if((v = profile_get(p, "pcflop1"))[0]) {	/* the PC Transporter's TransDrive 1 */
 		add_path(&o, "-pcflop1", v);
 	}
+	for(i = 1; i <= 8; i++) {	/* web addresses for the CoGS card's drives */
+		snprintf(key, sizeof(key), "cogs%d", i);
+		if((v = profile_get(p, key))[0]) {
+			snprintf(cfg, sizeof(cfg), "-cogs%d", i);
+			add(&o, cfg);
+			add(&o, v);
+		}
+	}
 	if((v = profile_get(p, "hsscsirom"))[0]) {
 		add_path(&o, "-hsscsirom", v);
 	}

@@ -806,6 +806,10 @@ bookmarks_build_current(void *pv)
 	bm_set(p, "cdrom", "");		/* the CD is hard7 now */
 	bm_set(p, "pcflop1", (g_pctransporter_slot && g_pct_flop1) ?
 							g_pct_flop1 : "");
+	for(i = 1; i <= 8; i++) {	/* web addresses, for the CoGS card */
+		snprintf(key, sizeof(key), "cogs%d", i);
+		bm_set(p, key, g_cogs_slot ? g_cogs_disk[i - 1] : "");
+	}
 	ui_auto_share_path(autodir, sizeof(autodir));
 	for(slot = 5; slot <= 7 && !share[0]; slot++) {
 		nd = (slot == 7) ? MAX_C7_DISKS : 2;

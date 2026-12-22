@@ -10,7 +10,8 @@
  * A reply has the opcode with bit 7 set. $90-$9F are events.
  *
  * Here are the registers, FIFOs, frames and commands, all in the emulator's
- * thread. The network is in cogs_net.c, with threads of its own. Commands are
+ * thread. The network is in cogs_net.c, with threads of its own, the disks are
+ * in cogs_vol.c and the calls of the slot ROM in cogs_sp.c. Commands are
  * carried out and events of the network fetched when the Apple writes a byte
  * or looks at STATUS, BULK or the byte count (card_work), never inside a read
  * of DATA: a store with an index register reads DATA first, and that byte
@@ -29,6 +30,7 @@
 #include "slotcard.h"
 #include "cogs.h"
 #include "cogs_net.h"
+#include "cogs_vol.h"
 
 typedef unsigned char		byte;
 typedef unsigned int		word32;
@@ -62,6 +64,8 @@ char	*g_cogs_cardcfg = "";
 #define CTL_RESET	0x01
 #define CTL_FLUSH_RX	0x04
 #define CTL_FLUSH_TX	0x08
+#define CTL_VIEWS	0x70	/* another view of $C800, or back to none */
+#define CTL_WINDOW	0x80	/* the block window at $C800-$C9FF */
 
 #define NO_SOCKET	0xff	/* in an ERROR event */
 
@@ -73,6 +77,16 @@ static time_t	g_power_on;
 static int	g_net;			/* this computer has libcurl */
 static byte	*g_json;		/* a value for JSON_GET, going out */
 static int	g_json_len, g_json_pos;
+
+/* The disk commands that wait for the network, one for each unit */
+static struct {
+	int	op;			/* 0 = none */
+	int	window, result;
+	Vol_req	req;
+} g_vol[COGS_UNITS];
+static byte	g_window[512];		/* the block window */
+static int	g_window_on, g_window_stores;
+static int	g_unit;			/* what +D selected, 8 = the card */
 
 /* The FIFOs. The counters only go up; the difference is what is queued. */
 static byte	g_tx[TX_SIZE], g_rx[RX_SIZE];
@@ -472,6 +486,128 @@ json_work(void)
 	return 1;
 }
 
+static int
+unit_ok(int unit)
+{
+	return unit >= 1 && unit <= COGS_UNITS;
+}
+
+static int
+put_url(byte *p, int unit)	/* its length, then the address */
+{
+	const char *url = cogs_vol_stored(unit);
+	int	n = (int)strlen(url);
+
+	n = (n > 255) ? 255 : n;
+	p[0] = (byte)n;
+	memcpy(p + 1, url, (size_t)n);
+	return 1 + n;
+}
+
+/* VOL_OPEN, VOL_READ, VOL_WRITE, VOL_STAT. The reply is handle and result,
+ * then the blocks (open), blocks and flags (status) or the block number and,
+ * for a read, the data. volume_work() sends it when it is there. */
+static void
+volume_command(int op, const byte *p, int n)
+{
+	byte	r[7];
+	int	unit = n ? p[0] : 0, ok, window = 0;
+	word32	block = 0;
+
+	memset(r, 0, sizeof(r));
+	r[0] = (byte)unit;
+	if(op == 0x50) {
+		ok = n >= 3 && n == 3 + p[2];
+	} else if(op == 0x5b) {
+		ok = n == 1;
+	} else {
+		ok = n == 5 || n == 6 || (op == 0x57 && n == 5 + 512);
+		if(op == 0x57 && n == 5) {
+			ok = 0;
+		}
+		if(ok) {
+			block = p[1] | (p[2] << 8) | (p[3] << 16) |
+							((word32)p[4] << 24);
+			memcpy(r + 2, p + 1, 4);
+			window = n == 6 && (p[5] & 1);
+			ok = op == 0x51 || n != 6 || window;
+		}
+	}
+	r[1] = (!ok || unit >= COGS_UNITS) ? E_BAD_FRAME :
+						g_vol[unit].op ? E_BUSY : 0;
+	if(op == 0x57 && !r[1] && window && g_window_stores < 512) {
+		r[1] = E_WIN_SHORT;
+	}
+	if(r[1]) {
+		send_frame(op | 0x80, r, (op == 0x5b) ? 7 : 6);
+		return;
+	}
+	g_vol[unit].op = op;
+	g_vol[unit].window = window;
+	if(op == 0x57) {
+		memcpy(g_vol[unit].req.data, window ? g_window : p + 5, 512);
+		g_window_stores = 0;
+	}
+	g_vol[unit].result = (op == 0x50) ?
+			cogs_vol_open(&g_vol[unit].req, unit, p + 3, p[2]) :
+			cogs_vol_begin(&g_vol[unit].req, op, unit, block);
+}
+
+/* Goes on with the disk commands and answers those that are done */
+static void
+volume_work(void)
+{
+	byte	r[6 + 512];
+	word32	blocks;
+	int	i, op, view, len;
+
+	for(i = 0; i < COGS_UNITS; i++) {
+		op = g_vol[i].op;
+		if(op && g_vol[i].result == VOL_PENDING) {
+			g_vol[i].result = cogs_vol_step(&g_vol[i].req);
+		}
+		if(!op || g_vol[i].result == VOL_PENDING || g_json ||
+				RX_SIZE - rx_count() < 3 + sizeof(r) +
+						2 * (REPLY_ROOM + 3)) {
+			continue;
+		}
+		memset(r, 0, sizeof(r));
+		r[0] = (byte)i;
+		r[1] = (byte)g_vol[i].result;
+		len = 6;
+		if(op == 0x50 || op == 0x5b) {
+			view = cogs_vol_view(i, &blocks);
+			if(r[1] == 0) {
+				put32(r + 2, blocks);
+				r[6] = view & VIEW_READONLY;
+			}
+			len = (op == 0x5b) ? 7 : 6;
+		} else {
+			put32(r + 2, g_vol[i].req.block);
+			if(op == 0x51 && r[1] == 0 && g_vol[i].window) {
+				memcpy(g_window, g_vol[i].req.data, 512);
+			} else if(op == 0x51 && r[1] == 0) {
+				memcpy(r + 6, g_vol[i].req.data, 512);
+				len = 6 + 512;
+			}
+		}
+		g_vol[i].op = 0;
+		send_frame(op | 0x80, r, len);
+	}
+}
+
+static void
+volumes_abort(void)		/* the commands, not the disks */
+{
+	int	i;
+
+	for(i = 0; i < COGS_UNITS; i++) {
+		g_vol[i].op = 0;
+	}
+	g_window_on = 0;
+	g_window_stores = 0;
+}
+
 static void
 command(int op, const byte *p, int n)
 {
@@ -480,6 +616,10 @@ command(int op, const byte *p, int n)
 	int	len = 0, i;
 
 	log_frame("<-", op, p, n);
+	if(op != 0x69) {
+		cogs_vol_host((op == 0x6a && n == 1 && p[0] == 0) ? HOST_BOOT :
+								HOST_CALL);
+	}
 	memset(r, 0, sizeof(r));
 	if(takes_no_payload(op) && n != 0) {
 		bad_frame();
@@ -676,35 +816,58 @@ command(int op, const byte *p, int n)
 		send_error(NO_SOCKET, E_SOCKET_STATE, "no scan");
 		return;
 	case 0x41:	/* LINK_FRAME */
-	case 0x6a:	/* SP_SCAN: these two never get an answer */
+	case 0x6a:	/* SP_SCAN: these two never get an answer. The second
+			 * is for the real card's ROM, see cogs_vol_host() above */
 		return;
 	case 0x44:	/* LINK_POLL: nothing queued */
 		break;
 	/* $50-$5B always answer with their own opcode, so that a disk driver
-	 * never waits in vain. No disks yet. */
-	case 0x50:	/* VOL_OPEN: handle, result, blocks */
-	case 0x51:	/* VOL_READ: handle, result, block */
+	 * never waits in vain. */
+	case 0x50:	/* VOL_OPEN */
+	case 0x51:	/* VOL_READ */
 	case 0x57:	/* VOL_WRITE */
+	case 0x5b:	/* VOL_STAT */
+		volume_command(op, p, n);
+		return;
 	case 0x52:	/* VOL_CLOSE: handle, result */
-	case 0x5b:	/* VOL_STAT: handle, result, blocks, flags */
 		r[0] = n ? p[0] : 0;
-		r[1] = E_UNSUPPORTED;
-		if((op == 0x51 || op == 0x57) && n >= 5) {
-			memcpy(r + 2, p + 1, 4);
-		}
-		len = (op == 0x52) ? 2 : (op == 0x5b) ? 7 : 6;
+		r[1] = (n != 1 || p[0] >= COGS_UNITS) ? E_BAD_FRAME :
+							cogs_vol_close(p[0]);
+		len = 2;
 		break;
-	case 0x54:	/* VOL_URL_GET: no address stored */
-	case 0x5a:	/* CAT_URL_GET */
+	case 0x53:	/* VOL_URL_SET: for unit 1 */
+		r[0] = (n < 1 || n != 1 + p[0]) ? E_BAD_FRAME :
+					cogs_vol_mount_set(0, p + 1, p[0]);
 		len = 1;
 		break;
-	case 0x56:	/* VOL_MOUNT_GET: result, unit, no address */
-	case 0x58:	/* VOL_SWITCHED: result, unit, not switched */
-		r[0] = E_UNSUPPORTED;
-		r[1] = n ? p[0] : 0;
-		len = 3;
+	case 0x54:	/* VOL_URL_GET */
+		len = put_url(r, 0);
 		break;
-	case 0x53: case 0x55: case 0x59:	/* setting such an address */
+	case 0x55:	/* VOL_MOUNT_SET: unit from 1 */
+		r[0] = (n < 2 || n != 2 + p[1] || !unit_ok(p[0])) ?
+				E_BAD_FRAME :
+				cogs_vol_mount_set(p[0] - 1, p + 2, p[1]);
+		len = 1;
+		break;
+	case 0x56:	/* VOL_MOUNT_GET: result, unit, address */
+	case 0x58:	/* VOL_SWITCHED: result, unit, switched */
+	case 0x69:	/* VOL_EJECT: result, unit */
+		r[1] = n ? p[0] : 0;
+		len = (op == 0x69) ? 2 : 3;
+		if(n != 1 || !unit_ok(p[0])) {
+			r[0] = E_BAD_FRAME;
+		} else if(op == 0x56) {
+			len = 2 + put_url(r + 2, p[0] - 1);
+		} else if(op == 0x58) {
+			r[2] = (byte)cogs_vol_take_switched(p[0] - 1);
+		} else {
+			r[0] = (byte)cogs_vol_eject(p[0] - 1);
+		}
+		break;
+	case 0x5a:	/* CAT_URL_GET: no address stored */
+		len = 1;
+		break;
+	case 0x59:	/* CAT_URL_SET: there is no catalogue */
 		r[0] = E_UNSUPPORTED;
 		len = 1;
 		break;
@@ -798,6 +961,7 @@ static void
 card_work(void)
 {
 	run_commands();
+	volume_work();
 	net_work();
 }
 
@@ -827,6 +991,9 @@ cogs_status(void)
 static unsigned
 cogs_io_read(int reg, unsigned long long dfcyc)
 {
+	word32	blocks;
+	int	view;
+
 	g_popped = 0;
 	switch(reg) {
 	case 0x0:	/* DATA */
@@ -857,8 +1024,8 @@ cogs_io_read(int reg, unsigned long long dfcyc)
 		return (rx_count() >= 512) ? 0xff : 0;
 	case 0x8:	/* CDA */
 		return g_cda;
-	case 0x9:	/* VOLIO: no disk has been read */
-		return 0;
+	case 0x9:	/* VOLIO */
+		return cogs_vol_count() & 0xff;
 	case 0xa:
 		return g_sync;
 	case 0xb:	/* the wide window: +B and +C take turns. The same one */
@@ -873,9 +1040,15 @@ cogs_io_read(int reg, unsigned long long dfcyc)
 		g_wide_reg = reg;
 		g_wide_val = rx_pop();
 		return g_wide_val;
-	default:	/* +D-+F: no unit is mounted, no stream is active
-			 * (what is written to +D matters from phase 3 on) */
-		return 0;
+	default:	/* +D-+F: the unit that was selected. For the card
+			 * itself bit 7 would mean a stream: there is none */
+		view = 0;
+		blocks = 0;
+		if(g_unit < COGS_UNITS) {
+			view = cogs_vol_view(g_unit, &blocks);
+		}
+		return (reg == 0xf) ? (unsigned)view :
+			(reg == 0xe) ? (blocks >> 8) & 0xff : blocks & 0xff;
 	}
 }
 
@@ -898,11 +1071,16 @@ cogs_io_write(int reg, unsigned val, unsigned long long dfcyc)
 		}
 		card_work();
 		break;
-	case 0x4:	/* CONTROL. The $C800 bits have nothing to switch yet */
+	case 0x4:	/* CONTROL */
 		if(val & CTL_RESET) {
 			val |= CTL_FLUSH_RX | CTL_FLUSH_TX;
 			g_cda = 0;
 			cogs_net_reset();
+			volumes_abort();
+		}
+		if(val & (CTL_VIEWS | CTL_WINDOW)) {
+			g_window_on = (val & CTL_WINDOW) != 0;
+			g_window_stores = 0;
 		}
 		if(val & CTL_FLUSH_TX) {
 			tx_flush();
@@ -914,23 +1092,82 @@ cogs_io_write(int reg, unsigned val, unsigned long long dfcyc)
 	case 0x8:
 		g_cda = (val == 0xa5) ? 0xa5 : 0;
 		break;
+	case 0xd:
+		g_unit = (int)(val & 0xff);
+		break;
+	case 0xe:	/* the program has seen that the disk is another one */
+		if(g_unit < COGS_UNITS) {
+			cogs_vol_take_switched(g_unit);
+		}
+		break;
 	}
 }
 
-/* No slot ROM: the IIgs must not take the card for a disk (phase 3) */
+/* The slot ROM, our own. All it does is WDM $C7,$00, which EmuBuddy takes as a
+ * call to smartport.c, and from there to cogs_sp.c: with V set for a start-up,
+ * else with C clear for the ProDOS entry ($Cn0A) and C set for the SmartPort
+ * entry ($Cn0D). The code is that of the hard disk card (config.c). As on the
+ * real card, $Cn80 and $Cn83 are the entries that the last byte points to. */
+static const byte g_rom[0x18] = {
+	0xa2, 0x20, 0xa2, 0x00, 0xa2, 0x03, 0xc9, 0x00,	/* $Cn00 */
+	0x80, 0x0c,			/* $Cn08: BRA $Cn16 */
+	0x18, 0xb8, 0x70,		/* $Cn0A: CLC, CLV, BVS never */
+	0x38, 0xb8,			/* $Cn0D: SEC, CLV */
+	0x42, 0xc7, 0x00, 0x60,		/* $Cn0F: WDM, RTS */
+	0x00, 0x00, 0xea,
+	0xe2, 0x41			/* $Cn16: SEP #$41, V and C set */
+};
+
 static unsigned
 cogs_rom_read(int off, unsigned long long dfcyc)
 {
-	(void)off;
 	(void)dfcyc;
-	return 0xff;
+	if(off < (int)sizeof(g_rom)) {
+		return g_rom[off];
+	}
+	switch(off) {
+	case 0x18:	return 0x70;	/* BVS $Cn0F */
+	case 0x19:	return 0xf5;
+	case 0x80:	return 0x80;	/* BRA $Cn0A */
+	case 0x81:	return 0x88;
+	case 0x83:	return 0x80;	/* BRA $Cn0D */
+	case 0x84:	return 0x88;
+	case 0xfb:	return 0x80;	/* takes extended SmartPort calls */
+	case 0xfe:	return 0x17;	/* two drives; status, read, write */
+	case 0xff:	return 0x80;	/* the ProDOS entry */
+	}
+	return 0;
 }
 
-/* The slot's RESET line. The settings stay. */
+/* $C800-$CFFF: the block window, when a program has switched it on */
+static unsigned
+cogs_exp_read(int off, unsigned long long dfcyc)
+{
+	(void)dfcyc;
+	return (g_window_on && off < 512) ? g_window[off] : 0xff;
+}
+
+static void
+cogs_exp_write(int off, unsigned val, unsigned long long dfcyc)
+{
+	(void)dfcyc;
+	if(g_window_on && off < 512) {
+		g_window[off] = (byte)val;
+		g_window_stores++;
+	}
+}
+
+/* The slot's RESET line. The settings and the disks stay. */
 static void
 cogs_reset(void)
 {
 	cogs_net_reset();
+	volumes_abort();
+	cogs_sp_reset();
+	g_unit = 0;
+	if(g_slot) {
+		cogs_vol_host(HOST_BOOT);
+	}
 	tx_flush();
 	rx_flush();
 	g_cda = 0;
@@ -939,7 +1176,8 @@ cogs_reset(void)
 
 static Slot_card g_cogs_card = {
 	"CoGS",
-	cogs_io_read, cogs_io_write, cogs_rom_read, 0, 0, cogs_reset
+	cogs_io_read, cogs_io_write, cogs_rom_read,
+	cogs_exp_read, cogs_exp_write, cogs_reset
 };
 
 void
@@ -956,6 +1194,7 @@ cogs_attach(int slot)
 	}
 	g_slot = slot;
 	cogs_net_reset();
+	cogs_vol_drop_all();
 	if(slot) {
 		g_net = cogs_net_start();
 		g_log = getenv("EMUBUDDY_COGS_LOG") != 0;
@@ -964,4 +1203,10 @@ cogs_attach(int slot)
 		printf("cogs: in slot %d%s\n", slot,
 				g_net ? "" : ", no network (no libcurl)");
 	}
+}
+
+int
+cogs_here(int slot)
+{
+	return slot && slot == g_slot;
 }

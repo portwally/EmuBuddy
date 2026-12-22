@@ -1920,12 +1920,12 @@ sdl_dev_mouse(Window_info *win, int frames)
  * "down", "shift+3", "ctrl+cmd+escape" (SDL key names; "cmd" is the Open-Apple
  * key, "opt" Option; "semi" is the ; key, because a ; ends an entry). The key
  * goes down at frame and up 3 frames later, or n frames later with "/n"
- * ("shift+semi/30"). */
+ * ("shift+semi/30"). "ui+left" goes to EmuBuddy's own window instead. */
 static void
 sdl_dev_keys(Window_info *win, int frames)
 {
 	const char	*p = getenv("EMUBUDDY_KEYS");
-	int		f, n, down, nmods, i, hold;
+	int		f, n, down, nmods, i, hold, ui;
 	char		combo[64], *name, *plus, *slash;
 	SDL_Scancode	mods[4], key;
 	SDL_Keymod	km;
@@ -1942,9 +1942,12 @@ sdl_dev_keys(Window_info *win, int frames)
 			nmods = 0;
 			km = SDL_KMOD_NONE;
 			name = combo;
+			ui = 0;
 			while((plus = strchr(name, '+')) != NULL && nmods < 4) {
 				*plus = 0;
-				if(!strcmp(name, "cmd")) {
+				if(!strcmp(name, "ui")) {
+					ui = 1;
+				} else if(!strcmp(name, "cmd")) {
 					mods[nmods++] = SDL_SCANCODE_LGUI;
 				} else if(!strcmp(name, "ctrl")) {
 					mods[nmods++] = SDL_SCANCODE_LCTRL;
@@ -1961,7 +1964,17 @@ sdl_dev_keys(Window_info *win, int frames)
 						SDL_GetScancodeFromName(name);
 			/* Shift and Control reach the IIgs through SDL's modifier
 			 * state (sdl_update_modifiers), so set it while the key is down */
-			if(down) {
+			if(ui) {
+				SDL_Event	e;
+
+				SDL_zero(e);
+				e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+				e.key.scancode = key;
+				e.key.key = SDL_GetKeyFromScancode(key, km, false);
+				e.key.mod = km;
+				e.key.down = down;
+				ui_handle_event(&e);
+			} else if(down) {
 				if(km) SDL_SetModState(SDL_GetModState() | km);
 				for(i = 0; i < nmods; i++) {
 					sdl_handle_key(win, mods[i], 0, 0, 0);

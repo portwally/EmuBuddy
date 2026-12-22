@@ -5,7 +5,7 @@ does the network work itself: Wi-Fi, TCP, TLS, HTTPS, JSON. The IIgs talks to it
 a disk drive whose disk images come from a web server, and it plays music and radio streams.
 
 Written 2026-12-22 from the CoGS Technical Reference (firmware 1.53, revision 50, https://a2cogs.com/docs/techref.md).
-Phases 0 to 2 are done (sections 8 to 10). Chapter numbers below are those of the Technical Reference.
+Phases 0 to 3 are done (sections 8 to 11). Chapter numbers below are those of the Technical Reference.
 
 ## 1. What is published, and what is not
 
@@ -192,3 +192,48 @@ TLS_INFO, and the Wi-Fi commands, which show one network, "EmuBuddy", that is al
   be too late for a program, as on an accelerated IIgs.
 - Not tried: the Windows build (it compiles; the CI will run its test), a WebSocket or Game Room server on the
   internet, and programs other than these.
+
+## 11. Results of phase 3 (2026-12-22)
+
+`cogs_vol.c` holds the eight disks: mounting, 2IMG headers, the cache, writing. Three sides use it: the commands `$50` to
+`$5B` and `$69` (`cogs.c`), the slot ROM (`cogs_sp.c`, reached through `smartport.c`) and the window (`ui_cogs.c`).
+`cogs_net.c` got requests for a part of a file. The emulator never waits: a block call that needs the network runs its
+ROM instruction again until the block is there, so clock and picture go on.
+
+**What works** (headless, on copies, with a web server on this computer)
+
+- GS/OS 6.1 starts up from an image in drive 1 (Startup = slot 4), and ProDOS 8 as well, also with a server that takes
+  3 seconds for every answer.
+- Started from slot 7, GS/OS shows the network disks on the desktop. A file copied to one is the same there, both forks.
+- Dragging a disk to the Trash empties the drive for good; Restart keeps it. A new address in the window appears on
+  the running desktop; the old disk turns grey, as after any eject.
+- Bookmarks and Recent keep the addresses (`cogs1` to `cogs8`), and the config file keeps characters such as `% # = & ;`.
+- `tests/run_cogs.py`: 1111 checks, also clean under the address and thread sanitizers.
+
+**For the user:** Disks > Network Disks (CoGS), and `-cogs1` to `-cogs8`. Slot 4 must be "Your Card" in the IIgs Control
+Panel; the window says so when it is not.
+
+**Different from the real card, on purpose**
+
+- A disk can be written only when the server says `X-CoGS-Writable: 1`. The others are read only from the start: a server
+  that overlooks Content-Range could otherwise replace the whole image with one block.
+- What was read stays in memory while the disk is mounted, and nowhere else. No cache or list for the next start.
+- A server that does not answer shows an empty drive and is tried again every 30 seconds. The start of GS/OS waits for
+  it once, 16 seconds at most. A block that can't be read is
+  an error, but the disk stays.
+- A block is given up after 8 seconds of silence, with a second try on a new connection for reads.
+- The server must know byte ranges. For one that sends only whole files the window says "no ranges on server", and
+  reads fail with code 11.
+- FORMAT does nothing and reports success (or "write protected").
+- No check for two disks with the same volume name; no polling for a changed share; no boot menu, CONFIG or desk
+  accessory. That GS/OS is running is learned from its extended SmartPort calls.
+
+**Also fixed:** a server that closes a TLS connection without saying goodbye was reported as an error (code 4) with newer
+versions of OpenSSL and with Windows. That was the one check that failed in the CI after phase 2.
+
+**Blocked:** disks.a2cogs.com answers EmuBuddy with "403, you have been blocked" (Cloudflare). So the SDK's VOLUME example
+ends with error 12, and no disk from there can be mounted. The cause is not known: it may
+be the name EmuBuddy, the internet address or another rule. EmuBuddy does not disguise itself; Rob Perissi would have to
+look at it. The catalogue on a2cogs.com itself can be read.
+
+**Not tried:** a real CoGS Image Manager share (writing was tested with our own server, after chapter 6), Windows and Linux.
